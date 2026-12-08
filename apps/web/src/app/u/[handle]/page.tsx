@@ -1,7 +1,7 @@
 import { getViewer } from "@/lib/auth";
 import type { Metadata } from "next";
 import { ProfileView } from "@/components/profile-view";
-import { fetchProfile, getFollowersForUser, getFollowingForUser } from "@/lib/data";
+import { fetchProfile, getFollowersForUser, getFollowingForUser, getViewerFollowingIds } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +23,17 @@ export default async function ProfilePage({ params }: Props) {
   const [followers, following] = await Promise.all([
     getFollowersForUser(profile.user.id), getFollowingForUser(profile.user.id),
   ]);
+  const viewerFollowingIds = await getViewerFollowingIds(
+    viewerId,
+    [...followers, ...following].map((u) => u.id),
+  );
 
-  return <ProfileView profile={profile} followers={followers} following={following} />;
+  return (
+    <ProfileView
+      profile={profile}
+      followers={followers}
+      following={following}
+      viewerFollowingIds={viewerFollowingIds}
+    />
+  );
 }

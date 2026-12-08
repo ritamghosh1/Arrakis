@@ -23,6 +23,7 @@ interface ProfileViewProps {
   profile: ProfileResponse;
   followers: User[];
   following: User[];
+  viewerFollowingIds?: string[];
 }
 
 const BADGE_INFO: Record<BadgeId, { label: string; description: string }> = {
@@ -52,7 +53,7 @@ const BADGE_INFO: Record<BadgeId, { label: string; description: string }> = {
   },
 };
 
-export function ProfileView({ profile, followers, following }: ProfileViewProps) {
+export function ProfileView({ profile, followers, following, viewerFollowingIds = [] }: ProfileViewProps) {
   const router = useRouter();
   const { viewer } = useViewer();
   const signIn = useSignIn();
@@ -61,6 +62,7 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
   const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
   const [isFollowing, setIsFollowing] = useState<boolean>(profile.isFollowing);
   const [followerCount, setFollowerCount] = useState<number>(profile.user.followersCount);
+  const [followingCount, setFollowingCount] = useState<number>(profile.user.followingCount);
   const [activeTab, setActiveTab] = useState<"projects" | "tried" | "reviews">("projects");
   const [networkModal, setNetworkModal] = useState<"followers" | "following" | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
@@ -76,7 +78,9 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
 
   const [activeTryPost, setActiveTryPost] = useState<Post | null>(null);
   const [activeSharePost, setActiveSharePost] = useState<Post | null>(null);
-  const [followedMap, setFollowedMap] = useState<Record<string, boolean>>({});
+  const [followedMap, setFollowedMap] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(viewerFollowingIds.map((id) => [id, true]))
+  );
 
   const networkDialogRef = useRef<HTMLDialogElement | null>(null);
   const editDialogRef = useRef<HTMLDialogElement | null>(null);
@@ -110,30 +114,60 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
     const next = !isFollowing;
     setIsFollowing(next);
     setFollowerCount((c) => (next ? c + 1 : Math.max(0, c - 1)));
+    setFollowedMap((prev) => ({ ...prev, [user.id]: next }));
     try {
       const response = await fetch(`/api/follow/${encodeURIComponent(user.id)}`, {
         method: next ? "POST" : "DELETE",
       });
-      if (response.status === 401) return signIn();
+      if (response.status === 401) {
+        setIsFollowing(!next);
+        setFollowerCount((c) => (!next ? c + 1 : Math.max(0, c - 1)));
+        setFollowedMap((prev) => ({ ...prev, [user.id]: !next }));
+        return signIn();
+      }
       if (!response.ok) throw new Error("follow_write_failed");
+      router.refresh();
     } catch {
       setIsFollowing(!next);
       setFollowerCount((c) => (!next ? c + 1 : Math.max(0, c - 1)));
+      setFollowedMap((prev) => ({ ...prev, [user.id]: !next }));
     }
   }
 
   async function handleToggleListFollow(targetUserId: string) {
     if (!viewer) return signIn();
-    const next = !followedMap[targetUserId];
+    if (targetUserId === viewer.id) return;
+    const next = !Boolean(followedMap[targetUserId]);
     setFollowedMap((prev) => ({ ...prev, [targetUserId]: next }));
+    if (isOwnProfile) {
+      setFollowingCount((c) => (next ? c + 1 : Math.max(0, c - 1)));
+    }
+    if (targetUserId === user.id) {
+      setIsFollowing(next);
+      setFollowerCount((c) => (next ? c + 1 : Math.max(0, c - 1)));
+    }
     try {
       const response = await fetch(`/api/follow/${encodeURIComponent(targetUserId)}`, {
         method: next ? "POST" : "DELETE",
       });
-      if (response.status === 401) return signIn();
+      if (response.status === 401) {
+        setFollowedMap((prev) => ({ ...prev, [targetUserId]: !next }));
+        if (isOwnProfile) setFollowingCount((c) => (!next ? c + 1 : Math.max(0, c - 1)));
+        if (targetUserId === user.id) {
+          setIsFollowing(!next);
+          setFollowerCount((c) => (!next ? c + 1 : Math.max(0, c - 1)));
+        }
+        return signIn();
+      }
       if (!response.ok) throw new Error("follow_write_failed");
+      router.refresh();
     } catch {
       setFollowedMap((prev) => ({ ...prev, [targetUserId]: !next }));
+      if (isOwnProfile) setFollowingCount((c) => (!next ? c + 1 : Math.max(0, c - 1)));
+      if (targetUserId === user.id) {
+        setIsFollowing(!next);
+        setFollowerCount((c) => (!next ? c + 1 : Math.max(0, c - 1)));
+      }
     }
   }
 
@@ -333,7 +367,7 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
             className="rounded-xl border border-border bg-dune/60 p-3.5 text-left hover:border-ink/40 transition-colors"
           >
             <span className="block font-display text-xl font-bold text-ink">
-              {compact(user.followingCount)}
+              {compact(followingCount)}
             </span>
             <span className="block text-xs text-muted mt-0.5">Following · View list</span>
           </button>
@@ -607,7 +641,8 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
 
             <div className="max-h-[340px] overflow-y-auto space-y-2.5 pr-1">
               {modalUsers.map((u) => {
-                const isFollowed = followedMap[u.id] ?? networkModal === "following";
+                const isFollowed = Boolean(followedMap[u.id]);
+                const isSelf = u.id === viewer?.id;
                 return (
                   <div
                     key={u.id}
@@ -631,18 +666,21 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
                       </div>
                     </Link>
 
-                    <button
-                      type="button"
-                      onClick={() => handleToggleListFollow(u.id)}
-                      className={cn(
-                        "rounded-lg px-3 py-1 text-xs font-semibold transition-colors shrink-0",
-                        isFollowed
-                          ? "border border-border bg-surface text-ink"
-                          : "bg-ink text-dune"
-                      )}
-                    >
-                      {isFollowed ? "Following" : "Follow"}
-                    </button>
+                    {!isSelf && (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleListFollow(u.id)}
+                        aria-pressed={isFollowed}
+                        className={cn(
+                          "rounded-lg px-3 py-1 text-xs font-semibold transition-colors shrink-0",
+                          isFollowed
+                            ? "border border-border bg-surface text-ink"
+                            : "bg-ink text-dune"
+                        )}
+                      >
+                        {isFollowed ? "Following" : "Follow"}
+                      </button>
+                    )}
                   </div>
                 );
               })}

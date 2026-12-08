@@ -132,21 +132,40 @@ export function HomeFeed({ initialItems, freshPosts, suggestedUsers, notice }: H
     showToast("Feedback saved! Thanks for testing this build.");
   }
 
+  function syncAuthorFollow(authorId: string, following: boolean) {
+    setFollowedSuggestions((prev) => ({ ...prev, [authorId]: following }));
+    setItems((prev) =>
+      prev.map((item) =>
+        item.post.author.id === authorId
+          ? {
+              ...item,
+              viewerState: {
+                upvoted: Boolean(item.viewerState?.upvoted),
+                saved: Boolean(item.viewerState?.saved),
+                tried: Boolean(item.viewerState?.tried),
+                followingAuthor: following,
+              },
+            }
+          : item
+      )
+    );
+  }
+
   async function handleToggleFollowUser(userId: string) {
     if (!viewer) return signIn();
     const next = !followedSuggestions[userId];
-    setFollowedSuggestions((prev) => ({ ...prev, [userId]: next }));
+    syncAuthorFollow(userId, next);
     try {
       const response = await fetch(`/api/follow/${encodeURIComponent(userId)}`, {
         method: next ? "POST" : "DELETE",
       });
       if (response.status === 401) {
-        setFollowedSuggestions((previous) => ({ ...previous, [userId]: !next }));
+        syncAuthorFollow(userId, !next);
         return signIn();
       }
       if (!response.ok) throw new Error("follow_write_failed");
     } catch {
-      setFollowedSuggestions((prev) => ({ ...prev, [userId]: !next }));
+      syncAuthorFollow(userId, !next);
       showToast("Could not update follow. Please try again.");
     }
   }
@@ -262,6 +281,7 @@ export function HomeFeed({ initialItems, freshPosts, suggestedUsers, notice }: H
                   onTry={(it) => setActiveTryPost(it.post)}
                   onShare={(it) => setActiveSharePost(it.post)}
                   onComments={(it) => setDiscussionPost(it.post)}
+                  onFollowChange={syncAuthorFollow}
                 />
               </div>
             ))

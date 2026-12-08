@@ -240,6 +240,25 @@ export async function dbSuggestedUsers(viewerId: string, limit: number) {
   return rows.map(rowToUser);
 }
 
+export async function dbGetFollowingIds(viewerId?: string, candidateIds?: string[]): Promise<Set<string>> {
+  const follower = dbId(viewerId);
+  if (!follower) return new Set();
+  if (candidateIds) {
+    const targets = [...new Set(candidateIds.map(dbId).filter((id): id is number => id !== null))];
+    if (!targets.length) return new Set();
+    const { rows } = await pool().query<{ followee_id: number }>(
+      "SELECT followee_id FROM arrakis.follows WHERE follower_id = $1 AND followee_id = ANY($2::int[])",
+      [follower, targets],
+    );
+    return new Set(rows.map((r) => String(r.followee_id)));
+  }
+  const { rows } = await pool().query<{ followee_id: number }>(
+    "SELECT followee_id FROM arrakis.follows WHERE follower_id = $1",
+    [follower],
+  );
+  return new Set(rows.map((r) => String(r.followee_id)));
+}
+
 export async function dbToggleFollow(followerId: string, followeeId: string, following: boolean) {
   const follower = dbId(followerId);
   const followee = dbId(followeeId);

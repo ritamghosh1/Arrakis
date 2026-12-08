@@ -25,6 +25,7 @@ interface ReelCardProps {
   onTry: (item: FeedItem) => void;
   onShare: (item: FeedItem) => void;
   onComments: (item: FeedItem) => void;
+  onFollowChange?: (authorId: string, following: boolean) => void;
 }
 
 export const MODE_LABEL: Record<string, string> = {
@@ -34,7 +35,7 @@ export const MODE_LABEL: Record<string, string> = {
   handoff: "Desktop App",
 };
 
-export function ReelCard({ item, isActive, onTry, onShare, onComments }: ReelCardProps) {
+export function ReelCard({ item, isActive, onTry, onShare, onComments, onFollowChange }: ReelCardProps) {
   const { post, reason } = item;
   const duplicateFlagged = post.isDuplicateFlagged || post.demo.isDuplicateFlagged ||
     post.tags.includes("flagged-duplicate");
@@ -60,6 +61,11 @@ export function ReelCard({ item, isActive, onTry, onShare, onComments }: ReelCar
 
   const saved = Boolean(item.viewerState?.saved);
   const [following, setFollowing] = useState(Boolean(item.viewerState?.followingAuthor));
+  const isOwnPost = viewer?.id === post.author.id;
+
+  useEffect(() => {
+    setFollowing(Boolean(item.viewerState?.followingAuthor));
+  }, [item.viewerState?.followingAuthor]);
   const [muted, setMuted] = useState(true);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
@@ -190,16 +196,23 @@ export function ReelCard({ item, isActive, onTry, onShare, onComments }: ReelCar
 
   async function handleToggleFollow() {
     if (!viewer) return signIn();
+    if (isOwnPost) return;
     const next = !following;
     setFollowing(next);
+    onFollowChange?.(post.author.id, next);
     try {
       const response = await fetch(`/api/follow/${encodeURIComponent(post.author.id)}`, {
         method: next ? "POST" : "DELETE",
       });
-      if (response.status === 401) { setFollowing(!next); return signIn(); }
+      if (response.status === 401) {
+        setFollowing(!next);
+        onFollowChange?.(post.author.id, !next);
+        return signIn();
+      }
       if (!response.ok) throw new Error("follow_write_failed");
     } catch {
       setFollowing(!next);
+      onFollowChange?.(post.author.id, !next);
     }
   }
 
@@ -506,19 +519,21 @@ export function ReelCard({ item, isActive, onTry, onShare, onComments }: ReelCar
               )}
             </Link>
 
-            <button
-              type="button"
-              onClick={handleToggleFollow}
-              aria-pressed={following}
-              className={cn(
-                "ml-auto shrink-0 rounded-full px-3 py-1 text-[11px] sm:text-xs font-bold transition-transform active:scale-95",
-                following
-                  ? "bg-ink/85 text-dune"
-                  : "bg-dune text-ink hover:bg-surface"
-              )}
-            >
-              {following ? "Following" : "+ Follow"}
-            </button>
+            {!isOwnPost && (
+              <button
+                type="button"
+                onClick={handleToggleFollow}
+                aria-pressed={following}
+                className={cn(
+                  "ml-auto shrink-0 rounded-full px-3 py-1 text-[11px] sm:text-xs font-bold transition-transform active:scale-95",
+                  following
+                    ? "bg-ink/85 text-dune"
+                    : "bg-dune text-ink hover:bg-surface"
+                )}
+              >
+                {following ? "Following" : "+ Follow"}
+              </button>
+            )}
           </div>
 
           <div className="rounded-xl bg-ink/95 px-3 py-1.5 text-dune">

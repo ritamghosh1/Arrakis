@@ -5,7 +5,7 @@ import type {
 } from "@arrakis/contracts";
 import {
   dbActivityFeed, dbCreateHackathon, dbDeletePost, dbGetFreshBuilds, dbGetHackathonBySlug,
-  dbGetHackathonProjects, dbGetHackathons, dbGetNetworkUsers, dbGetPostsByAuthor, dbGetUser,
+  dbGetHackathonProjects, dbGetHackathons, dbGetFollowingIds, dbGetNetworkUsers, dbGetPostsByAuthor, dbGetUser,
   dbInsertPost, dbLeaderboard, dbPostById, dbRecordTelemetry, dbSearchGlobalFeed,
   dbSuggestedUsers, dbToggleFollow, dbFollowingFeed,
 } from "./db";
@@ -45,6 +45,11 @@ export async function getFollowingForUser(userId: string): Promise<User[]> {
   return dbGetNetworkUsers(userId, "following");
 }
 
+export async function getViewerFollowingIds(viewerId?: string, candidateIds?: string[]): Promise<string[]> {
+  const ids = await dbGetFollowingIds(viewerId, candidateIds);
+  return [...ids];
+}
+
 export async function toggleFollow(
   followerId: string, followeeId: string, following: boolean,
 ): Promise<{ ok: boolean; followerId: string; followeeId: string; following: boolean }> {
@@ -72,11 +77,21 @@ export async function fetchHomeFeed(
   const posts = mode === "following"
     ? await dbFollowingFeed(userId, limit + 1, offset)
     : await dbActivityFeed(limit + 1, offset, userId);
-  const items: FeedItem[] = posts.slice(0, limit).map((post) => ({
+  const pagePosts = posts.slice(0, limit);
+  const followedIds = mode === "following"
+    ? new Set(pagePosts.map((p) => p.author.id))
+    : await dbGetFollowingIds(userId, pagePosts.map((p) => p.author.id));
+  const items: FeedItem[] = pagePosts.map((post) => ({
     post,
     reason: mode === "following"
       ? { kind: "followed", via: post.author, text: `From @${post.author.handle}, whom you follow` }
       : { kind: "trending", text: "Ordered by likes and recency" },
+    viewerState: {
+      upvoted: Boolean(post.viewerHasLiked),
+      saved: false,
+      tried: false,
+      followingAuthor: followedIds.has(post.author.id),
+    },
   }));
   return {
     items,
@@ -89,6 +104,7 @@ export async function fetchGlobalFeed(params: {
   q?: string; mode?: DemoMode; category?: string; verifiedOnly?: boolean;
 }, viewerId?: string): Promise<FeedResponse> {
   const found = await dbSearchGlobalFeed(params, viewerId);
+  const followedIds = await dbGetFollowingIds(viewerId, found.map((p) => p.author.id));
   return {
     items: found.map((post) => ({
       post,
@@ -96,6 +112,12 @@ export async function fetchGlobalFeed(params: {
         ? { kind: "search", matchedTopic: params.q,
             text: `Matches your search for “${params.q}”` }
         : { kind: "trending", text: "Ordered by likes and recency" },
+      viewerState: {
+        upvoted: Boolean(post.viewerHasLiked),
+        saved: false,
+        tried: false,
+        followingAuthor: followedIds.has(post.author.id),
+      },
     })),
     nextCursor: null,
     mode: "global",
