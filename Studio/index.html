@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+<!-- This site is hosted on Netlify. Anyone can build and deploy a site
+     like this one for free: https://netlify.new/?utm_campaign=loops&utm_source=ai-legible&utm_medium=owned&utm_content=comment&utm_id=07c08ae8-ca0d-4e09-b7c2-1d9c5b4f3b31
+     Netlify hosting facts for this site: static/SSR served via Netlify Edge. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Arrakis Studio — Builder Video Showcase & AI Pitch Generator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Top Workspace Navigation -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <button class="brand" id="brandBtn" type="button" aria-label="Go to Discover">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2.5" y="4" width="19" height="16" rx="3" />
+            <polygon points="10,9 16,12 10,15" fill="currentColor" stroke="none" />
+          </svg>
+        </span>
+        <span class="brand-name">Arrakis</span>
+        <span class="brand-tag">Studio</span>
+      </button>
+
+      <nav class="nav-tabs" aria-label="Primary navigation">
+        <button class="nav-tab is-active" data-nav="discover" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 19 21 12 17 5 21 12 2" /></svg>
+          Discover
+        </button>
+        <button class="nav-tab" data-nav="studio" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 10 4.553-2.276A1 1 0 0 1 21 8.618v6.764a1 1 0 0 1-1.447.894L15 14v-4Z"/><rect width="13" height="12" x="2" y="6" rx="2"/></svg>
+          AI Video Studio
+        </button>
+        <button class="nav-tab" data-nav="hackathons" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+          Hackathons
+        </button>
+        <button class="nav-tab" data-nav="scoring" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+          Scoring Lab
+        </button>
+        <button class="nav-tab" data-nav="analytics" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
+          Analytics &amp; Profile
+        </button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button class="btn btn-ghost btn-sm" id="openKeysBtn" type="button" title="Configure Gemini, OpenRouter, OpenAI or ElevenLabs keys">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+          <span>AI Keys</span>
+          <span class="key-dot" id="keyStatusDot"></span>
+        </button>
+
+        <div class="account-switch">
+          <label for="accountSelect" class="sr-only">Active user account</label>
+          <select id="accountSelect" class="select-compact" aria-label="Switch active account">
+            <option value="ritam">@ritam (Builder)</option>
+            <option value="srinjoy">@srinjoy (Builder)</option>
+            <option value="ananya">@ananya (Reviewer)</option>
+            <option value="guest">Guest (Signed Out)</option>
+          </select>
+        </div>
+
+        <button class="btn btn-primary btn-sm" id="topCreateBtn" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+          Create Pitch
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Nav Strip -->
+    <div class="mobile-nav" aria-label="Mobile navigation">
+      <button class="mobile-tab is-active" data-nav="discover" type="button">Discover</button>
+      <button class="mobile-tab" data-nav="studio" type="button">AI Studio</button>
+      <button class="mobile-tab" data-nav="hackathons" type="button">Hackathons</button>
+      <button class="mobile-tab" data-nav="scoring" type="button">Scoring</button>
+      <button class="mobile-tab" data-nav="analytics" type="button">Analytics</button>
+    </div>
+  </header>
+
+  <main class="main-shell">
+    <!-- ================================================================ -->
+    <!-- VIEW 1: DISCOVER FEED                                            -->
+    <!-- ================================================================ -->
+    <section class="view is-active" id="view-discover" data-view="discover">
+      <div class="section-head">
+        <div>
+          <h1 class="page-title">Builder Pitch Feed</h1>
+          <p class="page-sub">Real product demos generated from live deployments, GitHub READMEs, local recordings, and hackathon entries.</p>
+        </div>
+        <div class="filter-bar">
+          <div class="search-wrap">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input id="feedSearch" type="search" placeholder="Search builds, stacks, builders..." />
+          </div>
+          <select id="feedSort" class="select-control" aria-label="Sort feed">
+            <option value="recommended">Sort: Composite Score</option>
+            <option value="likes">Sort: Most Liked</option>
+            <option value="newest">Sort: Newest</option>
+            <option value="hackathon">Filter: Hackathon Entries</option>
+          </select>
+          <button class="btn btn-secondary btn-sm" id="openUploadModalBtn" type="button">Upload Local / YT</button>
+        </div>
+      </div>
+
+      <div class="feed-grid" id="feedGrid"></div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 2: AI PITCH VIDEO STUDIO                                    -->
+    <!-- ================================================================ -->
+    <section class="view" id="view-studio" data-view="studio">
+      <div class="section-head">
+        <div>
+          <h1 class="page-title">AI Pitch Video Studio</h1>
+          <p class="page-sub">Scrape any live deployment + GitHub repo, generate a grounded VLM storyboard, synthesize audio, and render a downloadable video right in your browser.</p>
+        </div>
+        <div class="preset-row">
+          <span class="preset-label">Sample presets:</span>
+          <button class="pill-btn" data-preset="excalidraw" type="button">Excalidraw</button>
+          <button class="pill-btn" data-preset="vite" type="button">Vite</button>
+          <button class="pill-btn" data-preset="supabase" type="button">Supabase</button>
+          <button class="pill-btn" data-preset="arrakis" type="button">Arrakis Demo</button>
+        </div>
+      </div>
+
+      <div class="studio-layout">
+        <!-- Left Column: Inputs + Storyboard -->
+        <div class="studio-inputs">
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Source Context &amp; Dictation</h2>
+              <span class="status-pill" id="engineStatusPill">Zero-Key Smart Synthesizer Ready</span>
+            </div>
+
+            <div class="field-grid">
+              <div class="field">
+                <label for="studioTitle">Project Title</label>
+                <input id="studioTitle" type="text" placeholder="e.g., PulseBoard — Live Incident Radar" />
+              </div>
+              <div class="field">
+                <label for="studioStack">Stack / Tags</label>
+                <input id="studioStack" type="text" placeholder="TypeScript, Playwright, FFmpeg, Supabase" />
+              </div>
+            </div>
+
+            <div class="field-grid">
+              <div class="field">
+                <label for="studioLiveUrl">Live App URL <span class="hint">(captured via Microlink screenshot API)</span></label>
+                <input id="studioLiveUrl" type="url" placeholder="https://excalidraw.com" />
+              </div>
+              <div class="field">
+                <label for="studioGithubUrl">GitHub Repo URL <span class="hint">(parsed via GitHub REST API)</span></label>
+                <input id="studioGithubUrl" type="url" placeholder="https://github.com/excalidraw/excalidraw" />
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="label-row">
+                <label for="studioDesc">Problem &amp; Pitch Notes <span class="hint">(supports English &amp; বাংলা voice dictation)</span></label>
+                <div class="dictation-controls">
+                  <select id="dictationLang" class="select-micro" aria-label="Dictation language">
+                    <option value="en-US">Dictate: EN</option>
+                    <option value="bn-IN">Dictate: বাংলা</option>
+                  </select>
+                  <button class="btn btn-ghost btn-xs" id="dictateBtn" type="button">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+                    <span id="dictateBtnLabel">Dictate</span>
+                  </button>
+                  <button class="btn btn-ghost btn-xs" id="cleanTranscriptBtn" type="button" title="Remove fillers and punctuate like Wispr Flow">Clean &amp; Punctuate</button>
+                </div>
+              </div>
+              <textarea id="studioDesc" rows="3" placeholder="Explain what problem your build solves, how users interact with it, and what makes it unique..."></textarea>
+            </div>
+
+            <div class="field-grid field-grid-3">
+              <div class="field">
+                <label for="scriptLang">Script Language</label>
+                <select id="scriptLang" class="select-control">
+                  <option value="en">English</option>
+                  <option value="bn">বাংলা (Bengali)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="aspectRatio">Aspect Ratio</label>
+                <select id="aspectRatio" class="select-control">
+                  <option value="16:9">16:9 Landscape (1280×720)</option>
+                  <option value="9:16">9:16 Vertical (720×1280)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="paceMode">Render Pace</label>
+                <select id="paceMode" class="select-control">
+                  <option value="fast">Fast Pitch (~13s)</option>
+                  <option value="standard">Standard (~22s)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="studio-action-row">
+              <button class="btn btn-primary" id="generateStoryboardBtn" type="button">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+                1. Capture URLs &amp; Generate Storyboard
+              </button>
+              <label class="btn btn-secondary btn-file">
+                <input id="customScreenshotsInput" type="file" accept="image/*" multiple hidden />
+                Add Screenshots
+              </label>
+            </div>
+
+            <!-- Live Capture Diagnostics Log -->
+            <div class="capture-summary" id="captureSummary" hidden></div>
+          </div>
+
+          <!-- Stage 2: Editable Storyboard Scenes -->
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Storyboard Scenes</h2>
+              <span class="mono-meta" id="sceneMetaReadout">5 scenes · 0.0s</span>
+            </div>
+            <div class="scenes-list" id="scenesList">
+              <div class="empty-inline">
+                Click <strong>1. Capture URLs &amp; Generate Storyboard</strong> (or pick a sample preset above) to inspect real screenshots, GitHub stats, and editable scene narration.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Stage Monitor, Audio & Render -->
+        <aside class="studio-monitor">
+          <div class="panel monitor-panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Stage Monitor &amp; Export</h2>
+              <span class="mono-meta" id="renderTimer">00:00 / 00:00</span>
+            </div>
+
+            <div class="stage-frame is-landscape" id="stageFrame">
+              <canvas id="renderCanvas" width="1280" height="720"></canvas>
+              <video id="studioOutputVideo" controls playsinline hidden></video>
+              <div class="stage-badge" id="stageStateBadge">READY</div>
+            </div>
+
+            <div class="progress-track" id="renderProgressWrap" hidden>
+              <div class="progress-bar" id="renderProgressBar"></div>
+            </div>
+            <p class="render-status-text" id="renderStatusText">Configure source URLs and generate a storyboard to preview or render.</p>
+
+            <div class="audio-controls">
+              <div class="field">
+                <label for="bgmPreset">Background Audio Track</label>
+                <select id="bgmPreset" class="select-control">
+                  <option value="pulse">Pulse Synth (Web Audio)</option>
+                  <option value="lofi">Warm Lo-Fi Chords</option>
+                  <option value="minimal">Minimal Studio Pad</option>
+                  <option value="silent">Silent (No BGM)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="voiceMode">Voiceover Track</label>
+                <select id="voiceMode" class="select-control">
+                  <option value="browser">Browser Speech Preview + BGM Export</option>
+                  <option value="api">API Neural TTS Mix (OpenAI / ElevenLabs)</option>
+                  <option value="mic">Record Live Mic Over Render</option>
+                  <option value="none">Visual + BGM Only</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="monitor-actions">
+              <button class="btn btn-secondary" id="previewCanvasBtn" type="button">Preview Scenes</button>
+              <button class="btn btn-primary" id="renderVideoBtn" type="button">2. Render Pitch Video</button>
+            </div>
+
+            <div class="export-actions" id="exportActions" hidden>
+              <a class="btn btn-secondary" id="downloadVideoBtn" download="arrakis-pitch.webm">Download Video</a>
+              <button class="btn btn-success" id="publishStudioBtn" type="button">3. Publish to Discover</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 3: HACKATHONS & PEER REVIEW                                 -->
+    <!-- ================================================================ -->
+    <section class="view" id="view-hackathons" data-view="hackathons">
+      <div class="section-head">
+        <div>
+          <h1 class="page-title">Hackathons &amp; Peer Review</h1>
+          <p class="page-sub">Submit builds to active tracks, run structured rubric reviews, and watch leaderboard standings update with reviewer calibration.</p>
+        </div>
+        <button class="btn btn-primary btn-sm" id="openHackathonSubmitBtn" type="button">Submit Build to Hackathon</button>
+      </div>
+
+      <div class="hack-cards" id="hackathonCards"></div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title" id="leaderboardTitle">Hackathon Leaderboard</h2>
+          <span class="mono-meta" id="leaderboardMeta">Ranked by Composite Score</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Rank</th>
+                <th>Project</th>
+                <th>Track</th>
+                <th>Avg Rubric</th>
+                <th>Reviews</th>
+                <th>Watch %</th>
+                <th>Composite</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="leaderboardBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 4: SCORING & RECOMMENDATION ENGINE LAB                      -->
+    <!-- ================================================================ -->
+    <section class="view" id="view-scoring" data-view="scoring">
+      <div class="section-head">
+        <div>
+          <h1 class="page-title">Scoring &amp; Ranking Engine</h1>
+          <p class="page-sub">Tune project ranking weights and inspect how calibration-weighted peer reviews prevent raw-like gaming.</p>
+        </div>
+        <div class="filter-bar">
+          <button class="btn btn-secondary btn-sm" id="copyScoringConfigBtn" type="button">Copy Config JSON</button>
+          <button class="btn btn-ghost btn-sm" id="resetScoringBtn" type="button">Reset Defaults</button>
+        </div>
+      </div>
+
+      <div class="scoring-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">Project Ranking Signal Weights</h2>
+            <span class="mono-meta" id="weightSumBadge">Sum: 100%</span>
+          </div>
+          <div class="sliders-stack" id="slidersStack"></div>
+          <div class="formula-box">
+            <code>Score = w_watch * WatchRetention + w_eng * logNorm(Likes + 2*Comments) + w_demo * DemoDepth + w_peer * WeightedRubric + w_fresh * TimeDecay</code>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">Reviewer Reputation Model</h2>
+            <span class="mono-meta">log(1 + N) · Calibration · Depth</span>
+          </div>
+          <p class="panel-note">Reviewers gain weight as they submit thoughtful, multi-sentence rubric evaluations whose scores stay calibrated near project consensus.</p>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Reviewer</th>
+                  <th>Reviews</th>
+                  <th>Avg Depth</th>
+                  <th>Calibration</th>
+                  <th>Trust Weight</th>
+                </tr>
+              </thead>
+              <tbody id="reviewerTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Live Ranking Comparison: Raw Likes vs. Composite Score</h2>
+          <span class="mono-meta">Updates immediately as weights move</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Composite Rank</th>
+                <th>Likes Rank</th>
+                <th>Project</th>
+                <th>Watch Retention</th>
+                <th>Peer Score</th>
+                <th>Demo Depth</th>
+                <th>Composite Score</th>
+              </tr>
+            </thead>
+            <tbody id="rankingCompareBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 5: AUTH-SCOPED POST ANALYTICS & BUILDER PROFILE             -->
+    <!-- ================================================================ -->
+    <section class="view" id="view-analytics" data-view="analytics">
+      <div class="section-head">
+        <div>
+          <h1 class="page-title">Post Analytics &amp; Builder Profile</h1>
+          <p class="page-sub">Private post retention metrics are strictly scoped to the currently authenticated builder account.</p>
+        </div>
+      </div>
+
+      <div id="analyticsAuthBanner"></div>
+
+      <div class="analytics-layout" id="analyticsContent"></div>
+    </section>
+  </main>
+
+  <!-- ================================================================== -->
+  <!-- MODAL: AI KEYS & TTS CONFIGURATION                                 -->
+  <!-- ================================================================== -->
+  <div class="modal-backdrop" id="keysModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="keysModalTitle">
+      <div class="modal-head">
+        <h2 id="keysModalTitle">AI Vision, LLM &amp; TTS Keys (Browser Local Only)</h2>
+        <button class="icon-btn" data-close-modal="keysModal" type="button" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-note">All keys stay inside your browser's <code>localStorage</code> and call provider APIs directly. Leave blank to use the built-in zero-key Smart Synthesizer + Web Audio engine.</p>
+
+        <div class="field">
+          <label for="keyGemini">Gemini API Key <span class="hint">(calls gemini-2.5-flash multimodal with scraped screenshots)</span></label>
+          <input id="keyGemini" type="password" autocomplete="off" placeholder="AIza..." />
+        </div>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="keyOpenRouter">OpenRouter API Key <span class="hint">(used if Gemini key is empty)</span></label>
+            <input id="keyOpenRouter" type="password" autocomplete="off" placeholder="sk-or-v1-..." />
+          </div>
+          <div class="field">
+            <label for="keyOpenRouterModel">OpenRouter Model</label>
+            <input id="keyOpenRouterModel" type="text" value="google/gemini-2.5-flash" />
+          </div>
+        </div>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="keyOpenAiTts">OpenAI API Key <span class="hint">(optional gpt-4o-mini-tts / tts-1 voiceover mix)</span></label>
+            <input id="keyOpenAiTts" type="password" autocomplete="off" placeholder="sk-..." />
+          </div>
+          <div class="field">
+            <label for="keyElevenLabs">ElevenLabs API Key <span class="hint">(optional voiceover mix)</span></label>
+            <input id="keyElevenLabs" type="password" autocomplete="off" placeholder="xi-..." />
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="clearKeysBtn" type="button">Clear Saved Keys</button>
+        <button class="btn btn-primary" id="saveKeysBtn" type="button">Save Keys</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================================================================== -->
+  <!-- MODAL: PUBLISH / UPLOAD LOCAL VIDEO OR YOUTUBE                     -->
+  <!-- ================================================================== -->
+  <div class="modal-backdrop" id="publishModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="publishModalTitle">
+      <div class="modal-head">
+        <h2 id="publishModalTitle">Publish Build to Feed</h2>
+        <button class="icon-btn" data-close-modal="publishModal" type="button" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <form id="publishForm" class="modal-body">
+        <div class="field-grid">
+          <div class="field">
+            <label for="pubTitle">Build Title</label>
+            <input id="pubTitle" required type="text" placeholder="Project name" />
+          </div>
+          <div class="field">
+            <label for="pubTags">Tech Stack (comma separated)</label>
+            <input id="pubTags" type="text" placeholder="TypeScript, WebRTC, FFmpeg" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="pubSummary">Short Pitch Summary</label>
+          <textarea id="pubSummary" rows="2" required placeholder="What does this build solve?"></textarea>
+        </div>
+        <div class="field-grid">
+          <div class="field">
+            <label for="pubLiveUrl">Live URL</label>
+            <input id="pubLiveUrl" type="url" placeholder="https://..." />
+          </div>
+          <div class="field">
+            <label for="pubGithubUrl">GitHub URL</label>
+            <input id="pubGithubUrl" type="url" placeholder="https://github.com/..." />
+          </div>
+        </div>
+        <div class="field-grid">
+          <div class="field">
+            <label for="pubSourceType">Video Source</label>
+            <select id="pubSourceType" class="select-control">
+              <option value="local">Upload Local Video File (IndexedDB)</option>
+              <option value="youtube">YouTube Link</option>
+              <option value="studio" id="pubStudioOption" disabled>Latest AI Studio Render</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="pubHackathon">Hackathon Entry (Optional)</label>
+            <select id="pubHackathon" class="select-control"></select>
+          </div>
+        </div>
+        <div class="field" id="pubLocalWrap">
+          <label for="pubLocalFile">Select MP4 / WebM Video File</label>
+          <input id="pubLocalFile" type="file" accept="video/*" />
+        </div>
+        <div class="field" id="pubYoutubeWrap" hidden>
+          <label for="pubYoutubeUrl">YouTube Watch / Share URL</label>
+          <input id="pubYoutubeUrl" type="url" placeholder="https://www.youtube.com/watch?v=..." />
+        </div>
+      </form>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" data-close-modal="publishModal" type="button">Cancel</button>
+        <button class="btn btn-primary" id="submitPublishBtn" type="submit" form="publishForm">Publish Build</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================================================================== -->
+  <!-- MODAL: PROJECT DETAIL, COMMENTS & SCORE BREAKDOWN                  -->
+  <!-- ================================================================== -->
+  <div class="modal-backdrop" id="detailModal" hidden>
+    <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
+      <div class="modal-head">
+        <h2 id="detailModalTitle">Build Details</h2>
+        <button class="icon-btn" data-close-modal="detailModal" type="button" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="detailModalBody"></div>
+    </div>
+  </div>
+
+  <!-- ================================================================== -->
+  <!-- DRAWER: PEER REVIEW RUBRIC                                         -->
+  <!-- ================================================================== -->
+  <div class="modal-backdrop" id="reviewModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="reviewModalTitle">
+      <div class="modal-head">
+        <h2 id="reviewModalTitle">Peer Review Rubric</h2>
+        <button class="icon-btn" data-close-modal="reviewModal" type="button" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <form id="reviewForm" class="modal-body">
+        <p class="modal-note" id="reviewTargetLabel"></p>
+        <div class="rubric-grid">
+          <div class="field">
+            <label for="rubricProblem">Problem &amp; Impact (<span id="valProblem">8</span>/10)</label>
+            <input id="rubricProblem" type="range" min="1" max="10" value="8" />
+          </div>
+          <div class="field">
+            <label for="rubricTech">Technical Depth (<span id="valTech">8</span>/10)</label>
+            <input id="rubricTech" type="range" min="1" max="10" value="8" />
+          </div>
+          <div class="field">
+            <label for="rubricDemo">Demo Clarity (<span id="valDemo">8</span>/10)</label>
+            <input id="rubricDemo" type="range" min="1" max="10" value="8" />
+          </div>
+          <div class="field">
+            <label for="rubricUx">UX &amp; Polish (<span id="valUx">8</span>/10)</label>
+            <input id="rubricUx" type="range" min="1" max="10" value="8" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="reviewNotes">Constructive Feedback <span class="hint">(longer actionable feedback raises your reviewer depth score)</span></label>
+          <textarea id="reviewNotes" rows="3" required placeholder="What worked well in the live demo and what should the builder improve next?"></textarea>
+        </div>
+      </form>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" data-close-modal="reviewModal" type="button">Cancel</button>
+        <button class="btn btn-primary" type="submit" form="reviewForm">Submit Rubric Review</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
+<script async src="/.netlify/scripts/hud?variant=public" data-nf-variant="public" data-netlify-site-id="07c08ae8-ca0d-4e09-b7c2-1d9c5b4f3b31" data-app-host="app.netlify.com" data-account-tier="free"></script>
