@@ -17,6 +17,7 @@ import {
 } from "./icons";
 import { InAppBrowser } from "./in-app-browser";
 import { ShareSheet } from "./share-sheet";
+import { StudioVideoGenerator } from "./studio-video-generator";
 import { CATEGORIES } from "@/lib/categories";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_SCREENSHOTS, MAX_VIDEO_BYTES, VIDEO_TYPES } from "@/lib/project-media";
 import {
@@ -67,8 +68,8 @@ export function CreatePostForm({ viewer }: { viewer: AuthViewer }) {
   const [generatedDynamicLink, setGeneratedDynamicLink] = useState<string | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
 
-  // Step 1: Pitch video (YouTube link or upload)
-  const [videoSourceMode, setVideoSourceMode] = useState<"youtube" | "upload">("youtube");
+  // Step 1: Pitch video (YouTube link, upload, or AI Studio)
+  const [videoSourceMode, setVideoSourceMode] = useState<"youtube" | "upload" | "studio">("youtube");
   const [youtubeInput, setYoutubeInput] = useState("");
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [thumbnailFile, setThumbnailFile] = useState<File | null>(null);
@@ -79,7 +80,7 @@ export function CreatePostForm({ viewer }: { viewer: AuthViewer }) {
   const uploadedUrls = useRef(new WeakMap<File, string>());
   const thumbnailInput = useRef<HTMLInputElement>(null);
   const screenshotsInput = useRef<HTMLInputElement>(null);
-  const videoUrl = videoSourceMode === "upload" ? uploadPreview
+  const videoUrl = videoSourceMode === "upload" || videoSourceMode === "studio" ? uploadPreview
     : extractYouTubeId(youtubeInput) ? youtubeInput.trim() : "";
   const thumbUrl = thumbnailPreview || getYouTubeThumbnailUrl(videoUrl) || "";
   const [videoError, setVideoError] = useState<string | null>(null);
@@ -280,8 +281,8 @@ export function CreatePostForm({ viewer }: { viewer: AuthViewer }) {
   async function handlePublish(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (publishing) return;
-    if (videoSourceMode === "upload" ? !videoFile : !videoUrl) {
-      setPublishError("Add a pitch video or YouTube link in Step 1.");
+    if (videoSourceMode === "upload" || videoSourceMode === "studio" ? !videoFile : !videoUrl) {
+      setPublishError("Add, upload, or generate a pitch video in Step 1.");
       return;
     }
 
@@ -312,7 +313,7 @@ export function CreatePostForm({ viewer }: { viewer: AuthViewer }) {
         }
       }
 
-      const finalVideoUrl = videoSourceMode === "upload" && videoFile ? await uploadMedia(videoFile) : videoUrl;
+      const finalVideoUrl = (videoSourceMode === "upload" || videoSourceMode === "studio") && videoFile ? await uploadMedia(videoFile) : videoUrl;
       const finalThumbUrl = thumbnailFile ? await uploadMedia(thumbnailFile) : getYouTubeThumbnailUrl(finalVideoUrl);
       const screenshotUrls: string[] = [];
       for (const screenshot of screenshots) screenshotUrls.push(await uploadMedia(screenshot));
@@ -327,7 +328,7 @@ export function CreatePostForm({ viewer }: { viewer: AuthViewer }) {
           videoUrl: finalVideoUrl,
           thumbUrl: finalThumbUrl || undefined,
           screenshotUrls,
-          durationSec: videoSourceMode === "upload" ? durationSec : 0,
+          durationSec: videoSourceMode === "upload" || videoSourceMode === "studio" ? durationSec : 0,
           demo: {
             mode: demoMode,
             target: demoUrl,
@@ -823,6 +824,19 @@ export function CreatePostForm({ viewer }: { viewer: AuthViewer }) {
                 >
                   Upload video
                 </button>
+                <button
+                  type="button"
+                  onClick={() => { setVideoSourceMode("studio"); setVideoError(null); }}
+                  aria-pressed={videoSourceMode === "studio"}
+                  className={cn(
+                    "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                    videoSourceMode === "studio"
+                      ? "bg-ink text-dune shadow-sm"
+                      : "text-muted hover:text-ink"
+                  )}
+                >
+                  AI Studio (Auto)
+                </button>
               </div>
             </div>
 
@@ -880,6 +894,31 @@ export function CreatePostForm({ viewer }: { viewer: AuthViewer }) {
                       className="sr-only"
                     />
                   </label>
+                )}
+
+                {videoSourceMode === "studio" && (
+                  <StudioVideoGenerator
+                    title={title}
+                    problemStatement={problemStatement}
+                    liveUrl={demoTarget}
+                    repoUrl={repoUrl}
+                    tagsInput={tagsInput}
+                    onSyncContext={(patch) => {
+                      if (patch.title !== undefined) setTitle(patch.title);
+                      if (patch.problemStatement !== undefined) setProblemStatement(patch.problemStatement);
+                      if (patch.liveUrl !== undefined) setDemoTarget(patch.liveUrl);
+                      if (patch.repoUrl !== undefined) setRepoUrl(patch.repoUrl);
+                    }}
+                    onVideoRendered={({ videoFile: renderedFile, durationSec: renderedDur, thumbnailFile: renderedThumb, screenshotFiles }) => {
+                      setVideoFile(renderedFile);
+                      setDurationSec(renderedDur);
+                      if (renderedThumb && !thumbnailFile) setThumbnailFile(renderedThumb);
+                      if (screenshotFiles.length > 0 && screenshots.length === 0) {
+                        setScreenshots(screenshotFiles);
+                      }
+                      setVideoError(null);
+                    }}
+                  />
                 )}
 
                 <div className="space-y-1">
@@ -952,7 +991,7 @@ export function CreatePostForm({ viewer }: { viewer: AuthViewer }) {
                       }}
                       controls
                       playsInline
-                      className="h-full w-full object-cover"
+                      className="h-full w-full object-contain"
                     />
                   ) : (
                     <p className="grid h-full place-items-center p-4 text-center text-sm text-dune">
