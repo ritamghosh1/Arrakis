@@ -5,6 +5,8 @@ import { type IncomingMessage, type ServerResponse, createServer } from "node:ht
 import type {
   StudioCaptureRequest,
   StudioCaptureResponse,
+  StudioRewriteSlideRequest,
+  StudioRewriteSlideResponse,
   StudioStoryboardRequest,
   StudioStoryboardResponse,
   StudioTtsProvider,
@@ -12,10 +14,12 @@ import type {
 } from "@arrakis/contracts";
 import { runBrowserTraversal } from "./bot.ts";
 import { fetchGitHubContext } from "./github.ts";
+import { assertPublicHostname } from "./ssrf.ts";
 import { synthesizeEdgeTtsMp3, synthesizeGeminiTtsWav } from "./tts.ts";
 import {
   buildDeterministicStoryboard,
   generateStoryboardWithVlm,
+  regenerateSingleScene,
   resolveVlmConfig,
 } from "./vlm.ts";
 
@@ -132,7 +136,9 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
           const generated = await generateStoryboardWithVlm(body, vlmConfig);
           const response: StudioStoryboardResponse = {
             engine: generated.engine,
+            theme: generated.theme,
             scenes: generated.scenes,
+            criticNotes: generated.criticNotes,
             warnings,
           };
           sendJson(res, 200, response);
@@ -151,16 +157,39 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
         });
       }
 
-      const fallbackScenes = buildDeterministicStoryboard(body);
+      const fallback = buildDeterministicStoryboard(body);
       const response: StudioStoryboardResponse = {
         engine: "Deterministic Draft (No VLM Key)",
-        scenes: fallbackScenes,
+        theme: fallback.theme,
+        scenes: fallback.scenes,
         warnings,
       };
       sendJson(res, 200, response);
     } catch (err) {
       sendJson(res, 500, {
         error: err instanceof Error ? err.message : "Storyboard generation failed.",
+      });
+    }
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/storyboard/rewrite-slide") {
+    try {
+      const body = await readJsonBody<StudioRewriteSlideRequest>(req);
+      const vlmConfig = resolveVlmConfig(body.byok);
+      if (!vlmConfig) {
+        sendJson(res, 400, { error: "No VLM key configured for single-slide rewrite." });
+        return;
+      }
+      const scene = await regenerateSingleScene(body, vlmConfig);
+      const response: StudioRewriteSlideResponse = {
+        engine: vlmConfig.label,
+        scene,
+      };
+      sendJson(res, 200, response);
+    } catch (err) {
+      sendJson(res, 500, {
+        error: err instanceof Error ? err.message : "Slide rewrite failed.",
       });
     }
     return;
@@ -271,6 +300,72 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       sendJson(res, 400, { error: "Unsupported TTS provider." });
     } catch (err) {
       sendJson(res, 500, { error: err instanceof Error ? err.message : "TTS proxy failed." });
+    }
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/bgm") {
+    try {
+      const body = await readJsonBody<{ url?: string; query?: string }>(req);
+      let targetUrl = body.url?.trim() || "";
+
+      if (!targetUrl && body.query?.trim()) {
+        const fsKey = process.env.FREESOUND_API_KEY?.trim();
+        if (!fsKey) {
+          sendJson(res, 400, {
+            error: "Set FREESOUND_API_KEY in .env.local to search CC0 music by mood, or paste a direct MP3/WAV URL.",
+          });
+          return;
+        }
+        const searchUrl = `https://freesound.org/apiv2/search/text/?query=${encodeURIComponent(body.query.trim())}&filter=${encodeURIComponent('license:"Creative Commons 0" duration:[15 TO 180]')}&fields=id,name,previews&page_size=5&token=${encodeURIComponent(fsKey)}`;
+        const fsRes = await fetch(searchUrl, { signal: AbortSignal.timeout(10_000) });
+        if (!fsRes.ok) {
+          sendJson(res, 502, { error: `Freesound search failed (HTTP ${fsRes.status}).` });
+          return;
+        }
+        const fsJson = (await fsRes.json()) as {
+          results?: Array<{ previews?: { "preview-hq-mp3"?: string } }>;
+        };
+        targetUrl = fsJson.results?.[0]?.previews?.["preview-hq-mp3"] ?? "";
+        if (!targetUrl) {
+          sendJson(res, 404, { error: "No matching CC0 audio track found on Freesound." });
+          return;
+        }
+      }
+
+      if (!targetUrl) {
+        sendJson(res, 400, { error: "Provide an audio URL or search query." });
+        return;
+      }
+
+      const ssrf = await assertPublicHostname(targetUrl);
+      if (!ssrf.ok || !ssrf.url) {
+        sendJson(res, 400, { error: ssrf.error || "Audio URL blocked by SSRF policy." });
+        return;
+      }
+
+      const audioRes = await fetch(ssrf.url, { signal: AbortSignal.timeout(15_000) });
+      if (!audioRes.ok) {
+        sendJson(res, 502, { error: `Could not fetch audio (HTTP ${audioRes.status}).` });
+        return;
+      }
+
+      const contentType = audioRes.headers.get("content-type") || "audio/mpeg";
+      if (!contentType.startsWith("audio/") && !contentType.includes("octet-stream")) {
+        sendJson(res, 415, { error: `URL did not return an audio file (${contentType}).` });
+        return;
+      }
+
+      const buf = Buffer.from(await audioRes.arrayBuffer());
+      if (buf.byteLength > 12 * 1024 * 1024) {
+        sendJson(res, 413, { error: "Audio file exceeds 12 MiB limit." });
+        return;
+      }
+
+      res.writeHead(200, { "Content-Type": contentType.startsWith("audio/") ? contentType : "audio/mpeg" });
+      res.end(buf);
+    } catch (err) {
+      sendJson(res, 500, { error: err instanceof Error ? err.message : "BGM fetch failed." });
     }
     return;
   }

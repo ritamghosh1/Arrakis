@@ -12,6 +12,9 @@ export interface StudioByokConfig {
   apiKey?: string;
   baseUrl?: string;
   model?: string;
+  scriptModel?: string;
+  criticModel?: string;
+  fallbackModel?: string;
   ttsProvider?: StudioTtsProvider;
   ttsApiKey?: string;
   ttsVoice?: string;
@@ -40,6 +43,8 @@ export interface StudioCapturedAsset {
   dataUrl: string;
   sourceUrl: string;
   actionSummary?: string;
+  visualDigest?: string;
+  domText?: string;
 }
 
 export interface StudioTraversalAction {
@@ -94,6 +99,40 @@ export type StudioSceneMotion = "zoom-in" | "zoom-out" | "pan-down" | "pan-right
 export type StudioSceneTransition = "fade" | "slide-left" | "slide-up" | "zoom-fade" | "none";
 export type StudioSceneFitMode = "contain" | "cover";
 
+export type StudioSceneLayout =
+  | "kinetic-hook"
+  | "browser-stage"
+  | "spotlight-zoom"
+  | "split-compare"
+  | "terminal-code"
+  | "metric-cards"
+  | "cta-endcard";
+
+export type StudioThemeAesthetic = "dark-glass" | "terminal" | "clean-light" | "gradient-mesh";
+
+export interface StudioTheme {
+  aesthetic: StudioThemeAesthetic;
+  bg: string;
+  surface: string;
+  accent: string;
+  text: string;
+}
+
+export interface StudioFocusRegion {
+  /** Normalized 0..1 horizontal center of focus on the screenshot */
+  x: number;
+  /** Normalized 0..1 vertical center of focus on the screenshot */
+  y: number;
+  /** Zoom multiplier (e.g. 1.4..2.2) */
+  zoom: number;
+}
+
+export interface StudioCallout {
+  x: number;
+  y: number;
+  label: string;
+}
+
 export interface StudioScene {
   id: string;
   badge: string;
@@ -103,6 +142,13 @@ export interface StudioScene {
   motion: StudioSceneMotion;
   transition?: StudioSceneTransition;
   fitMode?: StudioSceneFitMode;
+  layout?: StudioSceneLayout;
+  focusRegion?: StudioFocusRegion;
+  callout?: StudioCallout;
+  codeSnippet?: string;
+  compareLeft?: string;
+  compareRight?: string;
+  metrics?: string[];
   durationSec: number;
   assetIndex: number;
 }
@@ -111,6 +157,7 @@ export interface StudioStoryboardRequest {
   title: string;
   description: string;
   tags: string[];
+  creatorHandle?: string;
   liveUrl?: string;
   pageMeta?: {
     title: string;
@@ -124,15 +171,46 @@ export interface StudioStoryboardRequest {
     label: string;
     dataUrl: string;
     actionSummary?: string;
+    visualDigest?: string;
+    domText?: string;
   }>;
   lang?: "en" | "bn";
   paceMode?: "fast" | "normal";
+  tone?: "hype" | "witty" | "story" | "crisp";
+  enableCritic?: boolean;
   systemPrompt?: string;
   byok?: StudioByokConfig;
 }
 
 export interface StudioStoryboardResponse {
   engine: string;
+  theme?: StudioTheme;
   scenes: StudioScene[];
+  criticNotes?: string[];
   warnings: StudioWarning[];
+}
+
+export interface StudioRewriteSlideRequest {
+  title: string;
+  description: string;
+  tags: string[];
+  creatorHandle?: string;
+  sceneIndex: number;
+  scenes: StudioScene[];
+  assets: Array<{
+    label: string;
+    dataUrl: string;
+    actionSummary?: string;
+    visualDigest?: string;
+    domText?: string;
+  }>;
+  lang?: "en" | "bn";
+  tone?: "hype" | "witty" | "story" | "crisp";
+  instruction?: string;
+  byok?: StudioByokConfig;
+}
+
+export interface StudioRewriteSlideResponse {
+  engine: string;
+  scene: StudioScene;
 }

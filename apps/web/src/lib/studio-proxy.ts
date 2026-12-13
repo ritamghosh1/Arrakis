@@ -31,7 +31,7 @@ export async function proxyStudioJson(req: NextRequest, path: string, timeoutMs 
     }
     return NextResponse.json(data, { status: 200 });
   } catch (err) {
-    if (err instanceof Error && err.name === "AbortError") {
+    if (err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError")) {
       return NextResponse.json({ error: "Studio request timed out." }, { status: 504 });
     }
     return NextResponse.json(

@@ -6,9 +6,11 @@ import type {
   StudioCaptureResponse,
   StudioScene,
   StudioSceneFitMode,
+  StudioSceneLayout,
   StudioSceneMotion,
   StudioSceneTransition,
   StudioStoryboardResponse,
+  StudioTheme,
   StudioTraversalAction,
   StudioTtsProvider,
   StudioWarning,
@@ -31,8 +33,16 @@ const BYOK_STORAGE_KEY = "arrakis_studio_byok_v1";
 const DEFAULT_TRAVERSAL_PROMPT =
   "Explore the main interactive features, tabs, and outputs of this web app for a product demo video. Avoid login, sign up, pricing, or external links.";
 
-const DEFAULT_STORYBOARD_PROMPT =
-  "Create a grounded 5-scene product pitch storyboard from the captured screenshots, bot actions, and repository context. Never invent features not visible in the context.";
+const STORYBOARD_DIRECTION_PLACEHOLDER =
+  "Optional. e.g. 'Target backend devs who hate YAML', 'Make the hook a POV joke', 'Mention it is open source and free'.";
+
+const PITCH_TONES = [
+  { value: "hype", label: "Hype Launch" },
+  { value: "witty", label: "Witty / Dev Humor" },
+  { value: "story", label: "Mini Story" },
+  { value: "crisp", label: "Crisp & Confident" },
+] as const;
+type PitchTone = (typeof PITCH_TONES)[number]["value"];
 
 const MOTION_OPTIONS: Array<{ value: StudioSceneMotion; label: string }> = [
   { value: "zoom-in", label: "Zoom In" },
@@ -60,6 +70,16 @@ const GEMINI_VOICES = [
   { value: "Zephyr", label: "Zephyr (Bright)" },
 ];
 
+const LAYOUT_OPTIONS: Array<{ value: StudioSceneLayout; label: string }> = [
+  { value: "kinetic-hook", label: "Kinetic Hook" },
+  { value: "browser-stage", label: "Browser Window" },
+  { value: "spotlight-zoom", label: "Spotlight Zoom" },
+  { value: "split-compare", label: "Before / After Split" },
+  { value: "terminal-code", label: "Terminal / Code" },
+  { value: "metric-cards", label: "Metric Pills" },
+  { value: "cta-endcard", label: "CTA Endcard" },
+];
+
 const FIT_OPTIONS: Array<{ value: StudioSceneFitMode; label: string }> = [
   { value: "contain", label: "Contain (Full UI)" },
   { value: "cover", label: "Cover (Fill Frame)" },
@@ -71,6 +91,7 @@ export interface StudioVideoGeneratorProps {
   liveUrl: string;
   repoUrl: string;
   tagsInput: string;
+  creatorHandle: string;
   onSyncContext: (patch: {
     title?: string;
     problemStatement?: string;
@@ -96,6 +117,9 @@ function loadByok(): StudioByokConfig {
       apiKey: parsed.apiKey ?? "",
       baseUrl: parsed.baseUrl ?? "",
       model: parsed.model ?? "",
+      scriptModel: parsed.scriptModel ?? "",
+      criticModel: parsed.criticModel ?? "",
+      fallbackModel: parsed.fallbackModel ?? "",
       ttsProvider: parsed.ttsProvider ?? "browser",
       ttsApiKey: parsed.ttsApiKey ?? "",
       ttsVoice: parsed.ttsVoice ?? "Kore",
@@ -111,25 +135,34 @@ export function StudioVideoGenerator({
   liveUrl,
   repoUrl,
   tagsInput,
+  creatorHandle,
   onSyncContext,
   onVideoRendered,
 }: StudioVideoGeneratorProps) {
   const [byok, setByok] = useState<StudioByokConfig>({ provider: "server", ttsProvider: "browser" });
   const [traversalPrompt, setTraversalPrompt] = useState(DEFAULT_TRAVERSAL_PROMPT);
-  const [storyboardPrompt, setStoryboardPrompt] = useState(DEFAULT_STORYBOARD_PROMPT);
+  const [storyboardPrompt, setStoryboardPrompt] = useState("");
+  const [tone, setTone] = useState<PitchTone>("hype");
   const [lang, setLang] = useState<"en" | "bn">("en");
   const [paceMode, setPaceMode] = useState<"fast" | "normal">("fast");
   const [bgmPreset, setBgmPreset] = useState<BgmPreset>("pulse");
+  const [bgmUrl, setBgmUrl] = useState("");
+  const [bgmQuery, setBgmQuery] = useState("");
+  const [bgmFile, setBgmFile] = useState<File | null>(null);
   const [aspect, setAspect] = useState<"16:9" | "9:16">("16:9");
 
   const [capturing, setCapturing] = useState(false);
   const [rendering, setRendering] = useState(false);
+  const [rewritingIdx, setRewritingIdx] = useState<number | null>(null);
+  const [enableCritic, setEnableCritic] = useState(true);
+  const [criticNotes, setCriticNotes] = useState<string[]>([]);
   const [renderPct, setRenderPct] = useState(0);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<StudioWarning[]>([]);
   const [actions, setActions] = useState<StudioTraversalAction[]>([]);
   const [assets, setAssets] = useState<StudioVisualAsset[]>([]);
+  const [theme, setTheme] = useState<StudioTheme | undefined>(undefined);
   const [scenes, setScenes] = useState<StudioScene[]>([]);
   const [selectedSceneIdx, setSelectedSceneIdx] = useState(0);
   const [engineLabel, setEngineLabel] = useState<string | null>(null);
@@ -149,14 +182,16 @@ export function StudioVideoGenerator({
     void renderSingleSlidePreview({
       canvas,
       projectTitle: title.trim() || "Arrakis Build",
+      creatorHandle,
+      theme,
       scene: sc,
       sceneIndex: selectedSceneIdx,
       totalScenes: scenes.length,
       assets,
       prevScene: selectedSceneIdx > 0 ? (scenes[selectedSceneIdx - 1] ?? null) : null,
-      progress: 0.55,
+      progress: 0.65,
     });
-  }, [scenes, selectedSceneIdx, assets, title, aspect]);
+  }, [scenes, selectedSceneIdx, assets, title, aspect, creatorHandle, theme]);
 
   function updateByok(patch: Partial<StudioByokConfig>) {
     setByok((prev) => {
@@ -274,6 +309,8 @@ export function StudioVideoGenerator({
           dataUrl: a.dataUrl,
           sourceUrl: a.sourceUrl,
           actionSummary: a.actionSummary,
+          visualDigest: a.visualDigest,
+          domText: a.domText,
         }));
         nextAssets = [...captured, ...userOnly].slice(0, MAX_SCREENSHOTS);
         setAssets(nextAssets);
@@ -329,6 +366,7 @@ export function StudioVideoGenerator({
           title: effectiveTitle,
           description: effectiveDesc,
           tags,
+          creatorHandle,
           liveUrl: trimmedLive || undefined,
           pageMeta: captureData?.pageMeta,
           repoData: captureData?.repoData,
@@ -338,9 +376,13 @@ export function StudioVideoGenerator({
             label: a.label,
             dataUrl: a.dataUrl,
             actionSummary: a.actionSummary,
+            visualDigest: a.visualDigest,
+            domText: a.domText,
           })),
           lang,
           paceMode,
+          tone,
+          enableCritic,
           systemPrompt: storyboardPrompt.trim() || undefined,
           byok,
         }),
@@ -357,7 +399,9 @@ export function StudioVideoGenerator({
 
       const sbData = sbJson as StudioStoryboardResponse;
       setEngineLabel(sbData.engine);
+      setTheme(sbData.theme);
       setScenes(sbData.scenes);
+      setCriticNotes(sbData.criticNotes ?? []);
       setSelectedSceneIdx(0);
       if (sbData.warnings?.length) {
         setWarnings((prev) => [...prev, ...sbData.warnings]);
@@ -388,6 +432,7 @@ export function StudioVideoGenerator({
           motion: "zoom-in",
           transition: "fade",
           fitMode: "contain",
+          layout: "browser-stage",
           durationSec: 3,
           assetIndex: 0,
         },
@@ -417,6 +462,52 @@ export function StudioVideoGenerator({
     setSelectedSceneIdx((prevIdx) => Math.max(0, prevIdx >= index ? prevIdx - 1 : prevIdx));
   }
 
+  async function handleRewriteSlide(index: number) {
+    if (rewritingIdx !== null || capturing || rendering) return;
+    setRewritingIdx(index);
+    setErrorMsg(null);
+    try {
+      const tags = tagsInput
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean);
+      const res = await fetch("/api/studio/rewrite-slide", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: title.trim() || "Untitled Build",
+          description: problemStatement.trim() || "Interactive web application.",
+          tags,
+          creatorHandle,
+          sceneIndex: index,
+          scenes,
+          assets: assets.map((a) => ({
+            label: a.label,
+            dataUrl: a.dataUrl,
+            actionSummary: a.actionSummary,
+            visualDigest: a.visualDigest,
+            domText: a.domText,
+          })),
+          lang,
+          tone,
+          instruction: storyboardPrompt.trim() || undefined,
+          byok,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.scene) {
+        throw new Error(json?.error ?? "Could not rewrite this slide.");
+      }
+      setScenes((prev) => prev.map((s, i) => (i === index ? json.scene : s)));
+      setSelectedSceneIdx(index);
+      setStatusMessage(`Slide ${index + 1} rewritten by ${json.engine ?? "VLM"}.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Slide rewrite failed.");
+    } finally {
+      setRewritingIdx(null);
+    }
+  }
+
   async function handleRenderVideo() {
     if (rendering || capturing || !canvasRef.current) return;
     setErrorMsg(null);
@@ -429,9 +520,14 @@ export function StudioVideoGenerator({
       const { file, durationSec } = await renderStoryboardToVideoFile({
         canvas: canvasRef.current,
         projectTitle: title.trim() || "Arrakis Build",
+        creatorHandle,
+        theme,
         scenes,
         assets,
         bgmPreset,
+        bgmUrl,
+        bgmQuery,
+        bgmFile,
         voiceMode: byok.ttsProvider ?? "browser",
         scriptLang: lang,
         byok,
@@ -521,7 +617,7 @@ export function StudioVideoGenerator({
       </div>
 
       {/* Render & Voice Options */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
         <div className="space-y-1">
           <label htmlFor="studio-lang" className="block text-[11px] font-bold text-muted">
             Language
@@ -534,6 +630,23 @@ export function StudioVideoGenerator({
           >
             <option value="en">English</option>
             <option value="bn">Bengali (বাংলা)</option>
+          </select>
+        </div>
+        <div className="space-y-1">
+          <label htmlFor="studio-tone" className="block text-[11px] font-bold text-muted">
+            Pitch Tone
+          </label>
+          <select
+            id="studio-tone"
+            value={tone}
+            onChange={(e) => setTone(e.target.value as PitchTone)}
+            className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-ink"
+          >
+            {PITCH_TONES.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
           </select>
         </div>
         <div className="space-y-1">
@@ -563,6 +676,8 @@ export function StudioVideoGenerator({
             <option value="pulse">Synth Pulse</option>
             <option value="lofi">Lo-Fi Ambient</option>
             <option value="minimal">Minimal</option>
+            <option value="online">Online Audio URL / Freesound</option>
+            <option value="custom">Upload MP3 / WAV</option>
             <option value="silent">Silent</option>
           </select>
         </div>
@@ -581,7 +696,7 @@ export function StudioVideoGenerator({
           </select>
         </div>
         {(byok.ttsProvider === "browser" || byok.ttsProvider === "gemini" || !byok.ttsProvider) && (
-          <div className="space-y-1 col-span-2 sm:col-span-4">
+          <div className="space-y-1">
             <label htmlFor="studio-voice" className="block text-[11px] font-bold text-muted">
               Gemini TTS Voice
             </label>
@@ -600,6 +715,52 @@ export function StudioVideoGenerator({
           </div>
         )}
       </div>
+
+      {bgmPreset === "online" && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-xl border border-border bg-surface p-3">
+          <div className="space-y-1">
+            <label htmlFor="studio-bgm-url" className="block text-[11px] font-bold text-muted">
+              Direct Royalty-Free MP3 / WAV URL
+            </label>
+            <input
+              id="studio-bgm-url"
+              type="url"
+              placeholder="https://example.com/track.mp3"
+              value={bgmUrl}
+              onChange={(e) => setBgmUrl(e.target.value)}
+              className="w-full rounded-lg border border-border bg-dune/30 px-2.5 py-1.5 text-xs text-ink"
+            />
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="studio-bgm-query" className="block text-[11px] font-bold text-muted">
+              Or Freesound CC0 Mood Search (requires FREESOUND_API_KEY)
+            </label>
+            <input
+              id="studio-bgm-query"
+              type="text"
+              placeholder="e.g. upbeat electronic background"
+              value={bgmQuery}
+              onChange={(e) => setBgmQuery(e.target.value)}
+              className="w-full rounded-lg border border-border bg-dune/30 px-2.5 py-1.5 text-xs text-ink"
+            />
+          </div>
+        </div>
+      )}
+
+      {bgmPreset === "custom" && (
+        <div className="rounded-xl border border-border bg-surface p-3 space-y-1">
+          <label htmlFor="studio-bgm-file" className="block text-[11px] font-bold text-muted">
+            Upload Local Background Music (MP3 / WAV / OGG)
+          </label>
+          <input
+            id="studio-bgm-file"
+            type="file"
+            accept="audio/*"
+            onChange={(e) => setBgmFile(e.currentTarget.files?.[0] ?? null)}
+            className="text-xs text-ink"
+          />
+        </div>
+      )}
 
       {/* Collapsible VLM System Prompts */}
       <details className="rounded-xl border border-border bg-surface px-3.5 py-2.5">
@@ -631,20 +792,21 @@ export function StudioVideoGenerator({
           <div className="space-y-1">
             <div className="flex items-center justify-between">
               <label htmlFor="studio-storyboard-prompt" className="text-[11px] font-bold text-muted">
-                Storyboard Script System Prompt
+                Script Creative Direction (added to the reel copywriter prompt)
               </label>
               <button
                 type="button"
-                onClick={() => setStoryboardPrompt(DEFAULT_STORYBOARD_PROMPT)}
+                onClick={() => setStoryboardPrompt("")}
                 className="text-[11px] font-semibold text-accent underline"
               >
-                Reset
+                Clear
               </button>
             </div>
             <textarea
               id="studio-storyboard-prompt"
               rows={2}
               value={storyboardPrompt}
+              placeholder={STORYBOARD_DIRECTION_PLACEHOLDER}
               onChange={(e) => setStoryboardPrompt(e.target.value)}
               className="w-full rounded-lg border border-border bg-dune/30 px-2.5 py-1.5 text-xs text-ink"
             />
@@ -683,12 +845,64 @@ export function StudioVideoGenerator({
             <input
               id="byok-model"
               type="text"
-              placeholder="google/gemma-3-27b-it"
+              placeholder="Qwen/Qwen4-35B-A3B"
               value={byok.model ?? ""}
               onChange={(e) => updateByok({ model: e.target.value })}
               className="w-full rounded-lg border border-border bg-dune/30 px-2.5 py-1.5 text-xs text-ink"
             />
           </div>
+
+          <div className="space-y-1">
+            <label htmlFor="byok-script-model" className="block text-[11px] font-bold text-muted">
+              Script Writer Model ID (optional, text LLM)
+            </label>
+            <input
+              id="byok-script-model"
+              type="text"
+              placeholder="PocketDoc/Dans-PersonalityEngine-V1.1.0-12b"
+              value={byok.scriptModel ?? ""}
+              onChange={(e) => updateByok({ scriptModel: e.target.value })}
+              className="w-full rounded-lg border border-border bg-dune/30 px-2.5 py-1.5 text-xs text-ink"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="byok-critic-model" className="block text-[11px] font-bold text-muted">
+              Critic Validator Model (optional)
+            </label>
+            <input
+              id="byok-critic-model"
+              type="text"
+              placeholder="google/gemma-4-26B-A4B-it"
+              value={byok.criticModel ?? ""}
+              onChange={(e) => updateByok({ criticModel: e.target.value })}
+              className="w-full rounded-lg border border-border bg-dune/30 px-2.5 py-1.5 text-xs text-ink"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="byok-fallback-model" className="block text-[11px] font-bold text-muted">
+              Fallback Model ID (optional)
+            </label>
+            <input
+              id="byok-fallback-model"
+              type="text"
+              placeholder="google/gemma-4-26B-A4B-it"
+              value={byok.fallbackModel ?? ""}
+              onChange={(e) => updateByok({ fallbackModel: e.target.value })}
+              className="w-full rounded-lg border border-border bg-dune/30 px-2.5 py-1.5 text-xs text-ink"
+            />
+          </div>
+
+          <label className="sm:col-span-2 flex items-center gap-2 text-xs font-medium text-ink pt-1">
+            <input
+              type="checkbox"
+              checked={enableCritic}
+              onChange={(e) => setEnableCritic(e.target.checked)}
+              className="size-4 accent-accent"
+            />
+            <span>Auto-validate &amp; rewrite weak slides with Critic model</span>
+          </label>
 
           {byok.provider !== "server" && (
             <div className="space-y-1">
@@ -880,6 +1094,11 @@ export function StudioVideoGenerator({
               {engineLabel && (
                 <p className="text-[11px] text-muted">Generated by: {engineLabel}</p>
               )}
+              {criticNotes.length > 0 && (
+                <p className="text-[11px] text-accent font-medium">
+                  Critic refined: {criticNotes.join(" · ")}
+                </p>
+              )}
             </div>
             <button
               type="button"
@@ -926,6 +1145,15 @@ export function StudioVideoGenerator({
                     Slide {idx + 1} {selectedSceneIdx === idx ? "(Previewing)" : "(Preview)"}
                   </button>
                   <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); void handleRewriteSlide(idx); }}
+                      disabled={rewritingIdx !== null}
+                      aria-label={`AI rewrite slide ${idx + 1}`}
+                      className="rounded-md border border-border bg-dune/50 px-2 py-0.5 text-[10px] font-semibold text-ink hover:bg-dune disabled:opacity-50"
+                    >
+                      {rewritingIdx === idx ? "Rewriting..." : "AI Rewrite"}
+                    </button>
                     <button
                       type="button"
                       onClick={(e) => { e.stopPropagation(); moveScene(idx, -1); }}
@@ -1017,6 +1245,20 @@ export function StudioVideoGenerator({
                     </select>
                   </label>
                   <label className="space-y-0.5 text-[10px] font-bold text-muted">
+                    <span>Template Layout</span>
+                    <select
+                      value={sc.layout ?? "browser-stage"}
+                      onChange={(e) => updateScene(idx, { layout: e.target.value as StudioSceneLayout })}
+                      className="w-full rounded-lg border border-border bg-dune/30 px-2 py-1 text-xs text-ink"
+                    >
+                      {LAYOUT_OPTIONS.map((l) => (
+                        <option key={l.value} value={l.value}>
+                          {l.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-0.5 text-[10px] font-bold text-muted">
                     <span>Frame Fit</span>
                     <select
                       value={sc.fitMode ?? "contain"}
@@ -1031,6 +1273,109 @@ export function StudioVideoGenerator({
                     </select>
                   </label>
                 </div>
+
+                {sc.layout === "terminal-code" && (
+                  <label className="block space-y-0.5 text-[10px] font-bold text-muted">
+                    <span>Terminal / Code Snippet</span>
+                    <input
+                      type="text"
+                      value={sc.codeSnippet ?? ""}
+                      placeholder="npx your-cli --flag"
+                      onChange={(e) => updateScene(idx, { codeSnippet: e.target.value })}
+                      className="w-full rounded-lg border border-border bg-dune/30 px-2 py-1 font-mono text-xs text-ink"
+                    />
+                  </label>
+                )}
+
+                {sc.layout === "split-compare" && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className="space-y-0.5 text-[10px] font-bold text-muted">
+                      <span>Before (Left)</span>
+                      <input
+                        type="text"
+                        value={sc.compareLeft ?? ""}
+                        placeholder="Manual slow workflow"
+                        onChange={(e) => updateScene(idx, { compareLeft: e.target.value })}
+                        className="w-full rounded-lg border border-border bg-dune/30 px-2 py-1 text-xs text-ink"
+                      />
+                    </label>
+                    <label className="space-y-0.5 text-[10px] font-bold text-muted">
+                      <span>After (Right)</span>
+                      <input
+                        type="text"
+                        value={sc.compareRight ?? ""}
+                        placeholder="Instant 1-click output"
+                        onChange={(e) => updateScene(idx, { compareRight: e.target.value })}
+                        className="w-full rounded-lg border border-border bg-dune/30 px-2 py-1 text-xs text-ink"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {sc.layout === "spotlight-zoom" && (
+                  <div className="grid grid-cols-3 gap-2">
+                    <label className="space-y-0.5 text-[10px] font-bold text-muted">
+                      <span>Focus X (0-1)</span>
+                      <input
+                        type="number"
+                        min={0.1}
+                        max={0.9}
+                        step={0.05}
+                        value={sc.focusRegion?.x ?? 0.5}
+                        onChange={(e) =>
+                          updateScene(idx, {
+                            focusRegion: {
+                              x: Number(e.target.value) || 0.5,
+                              y: sc.focusRegion?.y ?? 0.45,
+                              zoom: sc.focusRegion?.zoom ?? 1.55,
+                            },
+                          })
+                        }
+                        className="w-full rounded-lg border border-border bg-dune/30 px-2 py-1 text-xs text-ink"
+                      />
+                    </label>
+                    <label className="space-y-0.5 text-[10px] font-bold text-muted">
+                      <span>Focus Y (0-1)</span>
+                      <input
+                        type="number"
+                        min={0.1}
+                        max={0.9}
+                        step={0.05}
+                        value={sc.focusRegion?.y ?? 0.45}
+                        onChange={(e) =>
+                          updateScene(idx, {
+                            focusRegion: {
+                              x: sc.focusRegion?.x ?? 0.5,
+                              y: Number(e.target.value) || 0.45,
+                              zoom: sc.focusRegion?.zoom ?? 1.55,
+                            },
+                          })
+                        }
+                        className="w-full rounded-lg border border-border bg-dune/30 px-2 py-1 text-xs text-ink"
+                      />
+                    </label>
+                    <label className="space-y-0.5 text-[10px] font-bold text-muted">
+                      <span>Callout Label</span>
+                      <input
+                        type="text"
+                        value={sc.callout?.label ?? ""}
+                        placeholder="Click here"
+                        onChange={(e) =>
+                          updateScene(idx, {
+                            callout: e.target.value
+                              ? {
+                                  x: sc.focusRegion?.x ?? 0.5,
+                                  y: sc.focusRegion?.y ?? 0.45,
+                                  label: e.target.value,
+                                }
+                              : undefined,
+                          })
+                        }
+                        className="w-full rounded-lg border border-border bg-dune/30 px-2 py-1 text-xs text-ink"
+                      />
+                    </label>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <label className="sm:col-span-2 space-y-0.5 text-[10px] font-bold text-muted">

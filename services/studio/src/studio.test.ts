@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { classifyPageGate } from "./gate.ts";
 import { extractReadmeHighlights, parseGithubRepo } from "./github.ts";
+import { isTransientError, withRetry } from "./retry.ts";
 import { isBlockedIpAddress, validateSafeHttpUrl } from "./ssrf.ts";
 import {
   DEFAULT_FEATHERLESS_BASE_URL,
+  parseCriticReviews,
   resolveVlmConfig,
   sanitizeStoryboardScenes,
 } from "./vlm.ts";
@@ -137,4 +139,51 @@ test("sanitizeStoryboardScenes clamps assetIndex, duration, and motion", () => {
   assert.equal(first.assetIndex, 2);
   assert.equal(first.durationSec, 8);
   assert.equal(first.motion, "zoom-in");
+});
+
+test("withRetry retries transient errors up to 3 times and stops immediately on 401/SSRF", async () => {
+  let transientAttempts = 0;
+  const result = await withRetry(
+    async (attempt) => {
+      transientAttempts = attempt;
+      if (attempt < 3) throw new Error("VLM API error 503: model unavailable");
+      return "ok";
+    },
+    { maxAttempts: 3, baseDelayMs: 50 }
+  );
+  assert.equal(result, "ok");
+  assert.equal(transientAttempts, 3);
+
+  let authAttempts = 0;
+  await assert.rejects(
+    () =>
+      withRetry(
+        async () => {
+          authAttempts++;
+          throw new Error("VLM API error 401: Unauthorized");
+        },
+        { maxAttempts: 3, baseDelayMs: 50 }
+      ),
+    /401/
+  );
+  assert.equal(authAttempts, 1);
+  assert.equal(isTransientError(new Error("ssrf_blocked")), false);
+  assert.equal(isTransientError(new Error("HTTP 502 Bad Gateway")), true);
+});
+
+test("parseCriticReviews filters valid indices and extracts rewrite hints", () => {
+  const reviews = parseCriticReviews(
+    {
+      reviews: [
+        { index: 0, ok: true },
+        { index: 2, ok: false, issue: "Too dry", rewriteHint: "Focus on speed" },
+        { index: 99, ok: false, issue: "Out of bounds" },
+      ],
+    },
+    5
+  );
+  assert.equal(reviews.length, 2);
+  assert.equal(reviews[1]?.index, 2);
+  assert.equal(reviews[1]?.ok, false);
+  assert.equal(reviews[1]?.rewriteHint, "Focus on speed");
 });

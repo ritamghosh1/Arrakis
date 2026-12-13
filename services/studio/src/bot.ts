@@ -16,6 +16,7 @@ const UNSAFE_ELEMENT_RE =
   /\b(log\s*in|sign\s*in|sign\s*up|register|log\s*out|sign\s*out|delete|remove|destroy|checkout|billing|payment|pay\s+now|subscribe|oauth|authorize)\b/i;
 
 import { classifyPageGate, type PageGateBlockedResult, type PageGateCheckResult } from "./gate.ts";
+import { withRetry } from "./retry.ts";
 
 async function checkGateOnPage(page: Page): Promise<PageGateCheckResult | PageGateBlockedResult> {
   const url = page.url();
@@ -231,20 +232,40 @@ export async function runBrowserTraversal(params: {
     });
 
     try {
-      await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: 15_000 });
+      await withRetry(
+        async () => {
+          const resp = await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: 15_000 });
+          if (resp && resp.status() >= 500) {
+            throw new Error(`HTTP ${resp.status()} from target page`);
+          }
+        },
+        {
+          maxAttempts: 3,
+          baseDelayMs: 800,
+          shouldRetry: (err) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            return !/\b(401|403|blockedbyclient|ssrf)\b/i.test(msg);
+          },
+          onRetry: (err, attempt, delayMs) => {
+            logs.push(
+              `Navigation attempt ${attempt}/3 failed (${err instanceof Error ? err.message : "error"}); retrying in ${delayMs}ms...`
+            );
+          },
+        }
+      );
       await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {});
       await page.waitForTimeout(700);
     } catch (err) {
       warnings.push({
         code: "navigation_failed",
-        message: `Could not load ${targetUrl}: ${err instanceof Error ? err.message : "navigation error"}`,
+        message: `Could not load ${targetUrl} after 3 attempts: ${err instanceof Error ? err.message : "navigation error"}`,
         url: targetUrl,
       });
       return {
         assets,
         actions,
         warnings,
-        logs: [`Navigation failed for ${targetUrl}`],
+        logs: [...logs, `Navigation failed for ${targetUrl} after 3 attempts`],
         pageMeta: { title: "", description: "", url: targetUrl },
       };
     }
@@ -297,7 +318,19 @@ export async function runBrowserTraversal(params: {
     });
 
     const captureScreenshot = async (label: string, actionSummary: string) => {
-      const buf = await page.screenshot({ type: "jpeg", quality: 82 });
+      const [buf, domText] = await Promise.all([
+        page.screenshot({ type: "jpeg", quality: 82 }),
+        page
+          .evaluate(() => {
+            const headings = Array.from(document.querySelectorAll("h1, h2, h3"))
+              .map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim())
+              .filter(Boolean)
+              .slice(0, 6);
+            const body = (document.body?.innerText ?? "").replace(/\s+/g, " ").trim().slice(0, 600);
+            return `${headings.length ? `Headings: ${headings.join(" | ")}. ` : ""}Visible text: ${body}`;
+          })
+          .catch(() => ""),
+      ]);
       const dataUrl = `data:image/jpeg;base64,${buf.toString("base64")}`;
       assets.push({
         id: `cap_${assets.length + 1}`,
@@ -306,6 +339,7 @@ export async function runBrowserTraversal(params: {
         dataUrl,
         sourceUrl: page.url(),
         actionSummary,
+        ...(domText ? { domText } : {}),
       });
       return dataUrl;
     };
@@ -357,6 +391,11 @@ export async function runBrowserTraversal(params: {
           step,
         });
         break;
+      }
+
+      const prevAsset = assets[assets.length - 1];
+      if (prevAsset && decision.visualDigest && !prevAsset.visualDigest) {
+        prevAsset.visualDigest = decision.visualDigest;
       }
 
       if (decision.action === "done") {

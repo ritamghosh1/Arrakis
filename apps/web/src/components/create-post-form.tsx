@@ -903,6 +903,7 @@ export function CreatePostForm({ viewer }: { viewer: AuthViewer }) {
                     liveUrl={demoTarget}
                     repoUrl={repoUrl}
                     tagsInput={tagsInput}
+                    creatorHandle={viewer.handle}
                     onSyncContext={(patch) => {
                       if (patch.title !== undefined) setTitle(patch.title);
                       if (patch.problemStatement !== undefined) setProblemStatement(patch.problemStatement);

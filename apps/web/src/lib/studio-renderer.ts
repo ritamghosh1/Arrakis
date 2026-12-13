@@ -1,6 +1,11 @@
-import type { StudioByokConfig, StudioScene, StudioTtsProvider } from "@arrakis/contracts";
+import type { StudioByokConfig, StudioScene, StudioTheme, StudioTtsProvider } from "@arrakis/contracts";
+import {
+  DEFAULT_STUDIO_THEME,
+  SCENE_TEMPLATE_RENDERERS,
+  wrapCanvasLines,
+} from "./studio-templates";
 
-export type BgmPreset = "pulse" | "lofi" | "minimal" | "silent";
+export type BgmPreset = "pulse" | "lofi" | "minimal" | "online" | "custom" | "silent";
 
 export interface StudioVisualAsset {
   id: string;
@@ -8,6 +13,8 @@ export interface StudioVisualAsset {
   dataUrl: string;
   sourceUrl?: string;
   actionSummary?: string;
+  visualDigest?: string;
+  domText?: string;
   file?: File;
 }
 
@@ -63,6 +70,8 @@ function drawSceneFrame(
   height: number,
   params: {
     projectTitle: string;
+    creatorHandle?: string;
+    theme?: StudioTheme;
     scene: StudioScene;
     sceneIndex: number;
     totalScenes: number;
@@ -72,45 +81,73 @@ function drawSceneFrame(
     transitionAlpha: number;
   }
 ) {
-  const { projectTitle, scene, sceneIndex, totalScenes, sceneProgress, assets, prevScene, transitionAlpha } = params;
+  const {
+    projectTitle,
+    creatorHandle,
+    theme: rawTheme,
+    scene,
+    sceneIndex,
+    totalScenes,
+    sceneProgress,
+    assets,
+    prevScene,
+    transitionAlpha,
+  } = params;
+  const theme = rawTheme ?? DEFAULT_STUDIO_THEME;
   const isPortrait = height > width;
   const padX = isPortrait ? 38 : 64;
 
   ctx.save();
-  ctx.fillStyle = "#0b0c0e";
+  ctx.fillStyle = theme.bg;
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle desert-dune ambient glow
+  // Subtle ambient glow using theme.accent
   const grad = ctx.createRadialGradient(width * 0.25, height * 0.2, 40, width * 0.5, height * 0.5, width * 0.9);
-  grad.addColorStop(0, "rgba(217, 119, 6, 0.14)");
+  grad.addColorStop(0, `${theme.accent}24`);
   grad.addColorStop(1, "rgba(11, 12, 14, 0)");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
 
-  // Top Header Bar
-  ctx.fillStyle = "rgba(217, 119, 6, 0.18)";
-  ctx.fillRect(padX, isPortrait ? 38 : 26, 152, 30);
-  ctx.fillStyle = "#f59e0b";
+  // Top Header Bar (Badge + Project Title + Creator @handle)
+  ctx.fillStyle = `${theme.accent}2e`;
+  ctx.fillRect(padX, isPortrait ? 38 : 26, 140, 30);
+  ctx.fillStyle = theme.accent;
   ctx.font = "700 13px monospace";
-  ctx.fillText(scene.badge.slice(0, 16), padX + 12, isPortrait ? 58 : 46);
+  ctx.fillText(scene.badge.slice(0, 14), padX + 12, isPortrait ? 58 : 46);
 
   ctx.fillStyle = "#9ca3af";
   ctx.font = "600 15px sans-serif";
-  ctx.fillText(projectTitle.slice(0, 42), padX + 168, isPortrait ? 58 : 46);
+  ctx.fillText(projectTitle.slice(0, isPortrait ? 24 : 36), padX + 154, isPortrait ? 58 : 46);
 
-  // Main Screenshot Frame
+  if (creatorHandle) {
+    const cleanHandle = `@${creatorHandle.replace(/^@/, "")}`;
+    ctx.save();
+    ctx.textAlign = "right";
+    ctx.fillStyle = theme.accent;
+    ctx.font = "600 13px monospace";
+    ctx.fillText(cleanHandle.slice(0, 24), width - padX, isPortrait ? 58 : 46);
+    ctx.restore();
+  }
+
+  // Main Frame
   const frameX = padX;
   const frameY = isPortrait ? 92 : 74;
   const frameW = width - padX * 2;
   const frameH = isPortrait ? Math.round(frameW * 0.68) : Math.round(height * 0.56);
 
-  ctx.fillStyle = "#111318";
+  ctx.fillStyle = theme.surface;
   ctx.fillRect(frameX, frameY, frameW, frameH);
   ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
   ctx.lineWidth = 2;
   ctx.strokeRect(frameX, frameY, frameW, frameH);
 
-  const drawAssetIntoFrame = (sc: StudioScene, prog: number, alpha: number, slideDx = 0, slideDy = 0, extraScale = 1) => {
+  const drawImageIntoBox = (
+    sc: StudioScene,
+    box: { x: number; y: number; w: number; h: number },
+    prog: number,
+    alpha: number,
+    opts?: { focusX?: number; focusY?: number; extraZoom?: number }
+  ) => {
     const asset = assets[sc.assetIndex % assets.length];
     if (!asset?.img) return;
     const img = asset.img;
@@ -121,37 +158,32 @@ function drawSceneFrame(
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
     ctx.beginPath();
-    ctx.rect(frameX + 1, frameY + 1, frameW - 2, frameH - 2);
+    ctx.rect(box.x + 1, box.y + 1, box.w - 2, box.h - 2);
     ctx.clip();
 
     const baseScale =
       fitMode === "cover"
-        ? Math.max(frameW / iw, frameH / ih)
-        : Math.min((frameW - 16) / iw, (frameH - 16) / ih);
+        ? Math.max(box.w / iw, box.h / ih)
+        : Math.min((box.w - 16) / iw, (box.h - 16) / ih);
 
-    let scale = baseScale * extraScale;
-    let offsetX = slideDx;
-    let offsetY = slideDy;
+    let scale = baseScale * (opts?.extraZoom ?? 1);
+    let offsetX = 0;
+    let offsetY = 0;
 
-    if (fitMode === "contain") {
-      // Keep full screenshot visible inside the frame during gentle motion
-      if (sc.motion === "zoom-in") {
-        scale *= 0.96 + 0.04 * prog;
-      } else if (sc.motion === "zoom-out") {
-        scale *= 1.0 - 0.04 * prog;
-      } else if (sc.motion === "pan-down") {
+    if (fitMode === "contain" && !opts?.extraZoom) {
+      if (sc.motion === "zoom-in") scale *= 0.96 + 0.04 * prog;
+      else if (sc.motion === "zoom-out") scale *= 1.0 - 0.04 * prog;
+      else if (sc.motion === "pan-down") {
         scale *= 0.98;
         offsetY += (0.5 - prog) * 10;
       } else {
         scale *= 0.98;
         offsetX += (0.5 - prog) * 12;
       }
-    } else {
-      if (sc.motion === "zoom-in") {
-        scale *= 1 + 0.08 * prog;
-      } else if (sc.motion === "zoom-out") {
-        scale *= 1.08 - 0.08 * prog;
-      } else if (sc.motion === "pan-down") {
+    } else if (!opts?.extraZoom) {
+      if (sc.motion === "zoom-in") scale *= 1 + 0.08 * prog;
+      else if (sc.motion === "zoom-out") scale *= 1.08 - 0.08 * prog;
+      else if (sc.motion === "pan-down") {
         scale *= 1.07;
         offsetY += (0.5 - prog) * 28;
       } else {
@@ -162,9 +194,50 @@ function drawSceneFrame(
 
     const dw = iw * scale;
     const dh = ih * scale;
-    const dx = frameX + (frameW - dw) / 2 + offsetX;
-    const dy = frameY + (frameH - dh) / 2 + offsetY;
+    const focusX = opts?.focusX ?? 0.5;
+    const focusY = opts?.focusY ?? 0.5;
+    const dx = box.x + box.w / 2 - dw * focusX + offsetX;
+    const dy = box.y + box.h / 2 - dh * focusY + offsetY;
     ctx.drawImage(img, dx, dy, dw, dh);
+    ctx.restore();
+  };
+
+  const renderSceneWithLayout = (
+    sc: StudioScene,
+    prog: number,
+    boxX: number,
+    boxY: number,
+    alpha: number,
+    extraScale = 1
+  ) => {
+    const layout = sc.layout ?? "browser-stage";
+    const renderer = SCENE_TEMPLATE_RENDERERS[layout] ?? SCENE_TEMPLATE_RENDERERS["browser-stage"];
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    ctx.beginPath();
+    ctx.rect(frameX, frameY, frameW, frameH);
+    ctx.clip();
+    if (extraScale !== 1) {
+      const cx = boxX + frameW / 2;
+      const cy = boxY + frameH / 2;
+      ctx.translate(cx, cy);
+      ctx.scale(extraScale, extraScale);
+      ctx.translate(-cx, -cy);
+    }
+    renderer({
+      ctx,
+      frameX: boxX,
+      frameY: boxY,
+      frameW,
+      frameH,
+      isPortrait,
+      scene: sc,
+      sceneProgress: prog,
+      theme,
+      projectTitle,
+      creatorHandle,
+      drawImageIntoBox,
+    });
     ctx.restore();
   };
 
@@ -174,28 +247,27 @@ function drawSceneFrame(
 
   if (prevScene && tRaw < 1 && transition !== "none") {
     if (transition === "slide-left") {
-      drawAssetIntoFrame(prevScene, 1, 1, -frameW * eased, 0);
-      drawAssetIntoFrame(scene, sceneProgress, 1, frameW * (1 - eased), 0);
+      renderSceneWithLayout(prevScene, 1, frameX - frameW * eased, frameY, 1);
+      renderSceneWithLayout(scene, sceneProgress, frameX + frameW * (1 - eased), frameY, 1);
     } else if (transition === "slide-up") {
-      drawAssetIntoFrame(prevScene, 1, 1, 0, -frameH * eased);
-      drawAssetIntoFrame(scene, sceneProgress, 1, 0, frameH * (1 - eased));
+      renderSceneWithLayout(prevScene, 1, frameX, frameY - frameH * eased, 1);
+      renderSceneWithLayout(scene, sceneProgress, frameX, frameY + frameH * (1 - eased), 1);
     } else if (transition === "zoom-fade") {
-      drawAssetIntoFrame(prevScene, 1, 1 - eased, 0, 0, 1 + 0.08 * eased);
-      drawAssetIntoFrame(scene, sceneProgress, eased, 0, 0, 0.94 + 0.06 * eased);
+      renderSceneWithLayout(prevScene, 1, frameX, frameY, 1 - eased, 1 + 0.08 * eased);
+      renderSceneWithLayout(scene, sceneProgress, frameX, frameY, eased, 0.94 + 0.06 * eased);
     } else {
-      // fade
-      drawAssetIntoFrame(prevScene, 1, 1 - eased);
-      drawAssetIntoFrame(scene, sceneProgress, eased);
+      renderSceneWithLayout(prevScene, 1, frameX, frameY, 1 - eased);
+      renderSceneWithLayout(scene, sceneProgress, frameX, frameY, eased);
     }
   } else {
-    drawAssetIntoFrame(scene, sceneProgress, 1);
+    renderSceneWithLayout(scene, sceneProgress, frameX, frameY, 1);
   }
 
   // Headline + Highlight Pill
   const textY = frameY + frameH + (isPortrait ? 52 : 40);
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = theme.text;
   ctx.font = `800 ${isPortrait ? 34 : 30}px sans-serif`;
-  const hLines = wrapLines(ctx, scene.headline, frameW - 220).slice(0, 2);
+  const hLines = wrapCanvasLines(ctx, scene.headline, frameW - 220).slice(0, 2);
   let curY = textY;
   for (const hl of hLines) {
     ctx.fillText(hl, padX, curY);
@@ -207,12 +279,12 @@ function drawSceneFrame(
     const hw = Math.min(240, ctx.measureText(scene.highlight).width + 26);
     const hx = width - padX - hw;
     const hy = textY - 24;
-    ctx.fillStyle = "#1b1f29";
+    ctx.fillStyle = theme.surface;
     ctx.fillRect(hx, hy, hw, 32);
-    ctx.strokeStyle = "rgba(245, 158, 11, 0.5)";
+    ctx.strokeStyle = `${theme.accent}80`;
     ctx.lineWidth = 1.5;
     ctx.strokeRect(hx, hy, hw, 32);
-    ctx.fillStyle = "#f59e0b";
+    ctx.fillStyle = theme.accent;
     ctx.fillText(scene.highlight.slice(0, 26), hx + 13, hy + 20);
   }
 
@@ -240,7 +312,7 @@ function drawSceneFrame(
       wy += isPortrait ? 30 : 25;
       if (wy > subBoxY + subBoxH - 12) break;
     }
-    ctx.fillStyle = wi === activeWordIdx ? "#f59e0b" : wi < activeWordIdx ? "#ffffff" : "#6b7280";
+    ctx.fillStyle = wi === activeWordIdx ? theme.accent : wi < activeWordIdx ? "#ffffff" : "#6b7280";
     ctx.fillText(word, wx, wy);
     wx += ww;
   }
@@ -250,7 +322,7 @@ function drawSceneFrame(
   ctx.fillStyle = "rgba(255, 255, 255, 0.1)";
   ctx.fillRect(padX, barY, frameW, 5);
   const overall = (sceneIndex + sceneProgress) / Math.max(1, totalScenes);
-  ctx.fillStyle = "#f59e0b";
+  ctx.fillStyle = theme.accent;
   ctx.fillRect(padX, barY, frameW * overall, 5);
 
   ctx.restore();
@@ -263,7 +335,7 @@ function scheduleProceduralBgm(
   totalSec: number,
   duck: boolean
 ): () => void {
-  if (preset === "silent") return () => {};
+  if (preset === "silent" || preset === "online" || preset === "custom") return () => {};
   const master = audioCtx.createGain();
   master.gain.value = duck ? 0.08 : 0.14;
   master.connect(destNode);
@@ -336,6 +408,8 @@ async function fetchTtsAudioBuffer(
 export async function renderSingleSlidePreview(params: {
   canvas: HTMLCanvasElement;
   projectTitle: string;
+  creatorHandle?: string;
+  theme?: StudioTheme;
   scene: StudioScene;
   sceneIndex: number;
   totalScenes: number;
@@ -343,7 +417,18 @@ export async function renderSingleSlidePreview(params: {
   prevScene?: StudioScene | null;
   progress?: number;
 }): Promise<void> {
-  const { canvas, projectTitle, scene, sceneIndex, totalScenes, assets, prevScene = null, progress = 0.55 } = params;
+  const {
+    canvas,
+    projectTitle,
+    creatorHandle,
+    theme,
+    scene,
+    sceneIndex,
+    totalScenes,
+    assets,
+    prevScene = null,
+    progress = 0.65,
+  } = params;
   const ctx = canvas.getContext("2d");
   if (!ctx || !assets.length) return;
 
@@ -354,6 +439,8 @@ export async function renderSingleSlidePreview(params: {
 
   drawSceneFrame(ctx, canvas.width, canvas.height, {
     projectTitle,
+    creatorHandle,
+    theme,
     scene,
     sceneIndex,
     totalScenes,
@@ -362,6 +449,37 @@ export async function renderSingleSlidePreview(params: {
     prevScene,
     transitionAlpha: 1,
   });
+}
+
+async function loadExternalBgmBuffer(
+  bgmPreset: BgmPreset,
+  bgmUrl: string | undefined,
+  bgmQuery: string | undefined,
+  bgmFile: File | null | undefined,
+  audioCtx: AudioContext
+): Promise<AudioBuffer | null> {
+  try {
+    if (bgmPreset === "custom" && bgmFile) {
+      const arr = await bgmFile.arrayBuffer();
+      return await audioCtx.decodeAudioData(arr);
+    }
+    if (bgmPreset === "online" && (bgmUrl?.trim() || bgmQuery?.trim())) {
+      const res = await fetch("/api/studio/bgm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url: bgmUrl?.trim() || undefined,
+          query: bgmQuery?.trim() || undefined,
+        }),
+      });
+      if (!res.ok) return null;
+      const arr = await res.arrayBuffer();
+      return await audioCtx.decodeAudioData(arr);
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 function getCandidateMimeTypes(hasAudio: boolean): string[] {
@@ -381,15 +499,35 @@ function getCandidateMimeTypes(hasAudio: boolean): string[] {
 export async function renderStoryboardToVideoFile(params: {
   canvas: HTMLCanvasElement;
   projectTitle: string;
+  creatorHandle?: string;
+  theme?: StudioTheme;
   scenes: StudioScene[];
   assets: StudioVisualAsset[];
   bgmPreset: BgmPreset;
+  bgmUrl?: string;
+  bgmQuery?: string;
+  bgmFile?: File | null;
   voiceMode: StudioTtsProvider;
   scriptLang: "en" | "bn";
   byok?: StudioByokConfig;
   onProgress?: (pct: number, statusText: string) => void;
 }): Promise<{ file: File; durationSec: number }> {
-  const { canvas, projectTitle, scenes, assets, bgmPreset, voiceMode, scriptLang, byok, onProgress } = params;
+  const {
+    canvas,
+    projectTitle,
+    creatorHandle,
+    theme,
+    scenes,
+    assets,
+    bgmPreset,
+    bgmUrl,
+    bgmQuery,
+    bgmFile,
+    voiceMode,
+    scriptLang,
+    byok,
+    onProgress,
+  } = params;
   if (!scenes.length) throw new Error("Add at least one storyboard scene before rendering.");
   if (!assets.length) throw new Error("Add at least one screenshot before rendering.");
   if (typeof MediaRecorder === "undefined" || typeof canvas.captureStream !== "function") {
@@ -408,6 +546,7 @@ export async function renderStoryboardToVideoFile(params: {
   let audioDest: MediaStreamAudioDestinationNode | null = null;
   let keepAliveOsc: OscillatorNode | null = null;
   let stopBgm = () => {};
+  let externalBgmBuffer: AudioBuffer | null = null;
   const ttsBuffers: Array<AudioBuffer | null> = [];
 
   if (audioCtx) {
@@ -424,6 +563,11 @@ export async function renderStoryboardToVideoFile(params: {
       keepAliveOsc.start();
     } catch {
       keepAliveOsc = null;
+    }
+
+    if (bgmPreset === "online" || bgmPreset === "custom") {
+      onProgress?.(4, "Loading background music track...");
+      externalBgmBuffer = await loadExternalBgmBuffer(bgmPreset, bgmUrl, bgmQuery, bgmFile, audioCtx);
     }
 
     if (voiceMode !== "silent") {
@@ -454,13 +598,32 @@ export async function renderStoryboardToVideoFile(params: {
   const hasVoiceAudio = ttsBuffers.some(Boolean);
 
   if (audioCtx && audioDest) {
-    stopBgm = scheduleProceduralBgm(
-      audioCtx,
-      audioDest,
-      bgmPreset,
-      totalDurationSec,
-      hasVoiceAudio
-    );
+    if (externalBgmBuffer) {
+      const bgmSrc = audioCtx.createBufferSource();
+      bgmSrc.buffer = externalBgmBuffer;
+      bgmSrc.loop = true;
+      const bgmGain = audioCtx.createGain();
+      bgmGain.gain.value = hasVoiceAudio ? 0.12 : 0.28;
+      bgmSrc.connect(bgmGain);
+      bgmGain.connect(audioDest);
+      bgmSrc.start(audioCtx.currentTime + 0.04);
+      bgmSrc.stop(audioCtx.currentTime + totalDurationSec + 0.1);
+      stopBgm = () => {
+        try {
+          bgmSrc.stop();
+        } catch {
+          // ignore
+        }
+      };
+    } else {
+      stopBgm = scheduleProceduralBgm(
+        audioCtx,
+        audioDest,
+        bgmPreset,
+        totalDurationSec,
+        hasVoiceAudio
+      );
+    }
 
     let offset = 0.08;
     for (let i = 0; i < workingScenes.length; i++) {
@@ -546,6 +709,8 @@ export async function renderStoryboardToVideoFile(params: {
 
         drawSceneFrame(ctx, canvas.width, canvas.height, {
           projectTitle,
+          creatorHandle,
+          theme,
           scene: w.scene,
           sceneIndex: sIdx,
           totalScenes: workingScenes.length,
